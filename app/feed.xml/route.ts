@@ -1,5 +1,5 @@
 import { getArticles, getLatestArticleDate } from '@/lib/articles'
-import { SITE_URL } from '@/lib/site'
+import { absoluteUrl } from '@/lib/site'
 
 // Hourly, so scheduled articles enter the feed on their publish date.
 export const revalidate = 3600
@@ -9,7 +9,7 @@ export function GET() {
 
   const items = articles
     .map((article) => {
-      const url = `${SITE_URL}/articles/${article.slug}`
+      const url = absoluteUrl(`/articles/${article.slug}`)
       const pubDate = new Date(article.date).toUTCString()
       const tags = article.tags.map((t) => `<category>${t}</category>`).join('')
       return `
@@ -28,10 +28,10 @@ export function GET() {
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>Vizvest Articles</title>
-    <link>${SITE_URL}/articles</link>
-    <description>Guides for Trading 212 investors: exports, dividends, tax, fees and portfolio tracking.</description>
+    <link>${absoluteUrl('/articles')}</link>
+    <description>Guides for Trading 212 investors: exports, dividends, fees, returns and portfolio tracking.</description>
     <language>en-gb</language>
-    <atom:link href="${SITE_URL}/feed.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="${absoluteUrl('/feed.xml')}" rel="self" type="application/rss+xml" />
     <lastBuildDate>${(getLatestArticleDate() ?? new Date()).toUTCString()}</lastBuildDate>
     ${items}
   </channel>

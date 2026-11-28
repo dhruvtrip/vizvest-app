@@ -16,12 +16,13 @@ How the site is set up for search engines and AI assistants, and the rules for w
 | Canonical host and site identity | `lib/site.ts` (`NEXT_PUBLIC_SITE_URL` is no longer read) |
 | Per-page metadata, canonical, Open Graph | `lib/metadata.ts` |
 | Sitemap with real `lastmod` dates | `app/sitemap.ts` |
+| Favicon and touch icon | `app/favicon.ico`, `app/icon.png`, `app/apple-icon.png` |
 | robots.txt with search and AI crawlers named | `app/robots.ts` |
 | llms.txt and llms-full.txt (full article text) | `app/llms.txt`, `app/llms-full.txt`, `lib/llms.ts` |
 | Social share images | `app/opengraph-image.tsx`, `app/articles/[slug]/opengraph-image.tsx` |
 | Structured data | Organization + WebSite (layout), WebApplication + FAQPage (home), BlogPosting + BreadcrumbList + FAQPage (articles), CollectionPage (articles index), AboutPage + Person (about) |
 | Scheduled articles | `lib/articles.ts` `isLive()`: an article with a future `date` goes live on that day (pages revalidate hourly) |
-| Internal links | "Guides" section on the home page, "Keep reading" on every article, About and Terms in the footer |
+| Internal links | "Guides" section on the home page (six newest), "Guides" column in the footer, "Keep reading" on every article |
 | E-E-A-T and legal | `/about` (who makes Vizvest, editorial standards, independence from Trading 212), `/terms` (no advice, errors possible, no warranty, limitation of liability), footer disclaimer |
 
 When a static page's content changes, update its date constant in `app/sitemap.ts`. A `lastmod` that moves on every deploy teaches Google to ignore it.
@@ -46,3 +47,11 @@ When a static page's content changes, update its date constant in `app/sitemap.t
 | 15 Dec 2026 | Trading 212 currency: how FX rates change your returns |
 
 To schedule an article, give it a future `date`. It stays hidden (404, not in sitemap, RSS or llms.txt) until 00:00 UTC that day, then appears within the hour.
+
+## Search Console
+
+- **Sitemap shows "Couldn't fetch".** Check `https://www.vizvest.cc/sitemap.xml` first: if it loads, the status is stale (Search Console keeps the result of its first attempt and does not retry). Remove the entry and submit `https://www.vizvest.cc/sitemap.xml?v=2`; a new address forces a new fetch of the same file. Confirm with URL inspection → Test live URL on the sitemap address.
+- **"Page with redirect" for `http://vizvest.cc/` or `https://vizvest.cc/...`** is expected. Those addresses redirect to `www`, so they should not be indexed and their validation will always "fail". Do not re-validate.
+- **Impressions on `vizvest.cc/...` URLs** move to the `www` versions as Google recrawls. No action needed.
+- **Favicon.** `app/favicon.ico` (16, 32, 48), `app/icon.png` (480, a multiple of 48 as Google asks) and `app/apple-icon.png` (180). Regenerate all three from the same square source if the mark changes.
+- **Titles and descriptions.** Keep titles to 60 characters and descriptions to 155, or Google cuts them. Lead with the phrase people search (Performance → Queries), not with the brand.

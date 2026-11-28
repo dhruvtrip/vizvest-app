@@ -8,11 +8,11 @@ export const revalidate = 3600
 // Dates the static pages last changed in a way that matters to search engines.
 // Update these when the page content changes, not on every deploy: a lastmod
 // that moves on every build teaches Google to ignore it.
-const HOME_UPDATED = new Date('2026-11-17')
-const DASHBOARD_UPDATED = new Date('2026-11-17')
+const HOME_UPDATED = new Date('2026-11-28')
+const DASHBOARD_UPDATED = new Date('2026-11-28')
 const ABOUT_UPDATED = new Date('2026-11-17')
-const PRIVACY_UPDATED = new Date('2026-08-01')
-const TERMS_UPDATED = new Date('2026-11-17')
+const PRIVACY_UPDATED = new Date('2026-11-28')
+const TERMS_UPDATED = new Date('2026-11-28')
 
 function latest(...dates: (Date | undefined)[]): Date {
   return new Date(Math.max(...dates.filter((d): d is Date => d !== undefined).map((d) => d.getTime())))

@@ -10,7 +10,7 @@ export const SITE_URL = 'https://www.vizvest.cc'
 
 export const SITE_NAME = 'Vizvest'
 
-export const SITE_TITLE = 'Vizvest: Free Trading 212 Portfolio Analyser & Dividend Tracker'
+export const SITE_TITLE = 'Vizvest: Free Trading 212 Portfolio Analyser & Tracker'
 
 export const SITE_DESCRIPTION =
   'Free Trading 212 portfolio analyser. Upload your CSV export to see dividends, realised profit, fees and every trade in one dashboard. Runs in your browser.'

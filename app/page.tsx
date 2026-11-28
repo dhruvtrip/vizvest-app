@@ -71,7 +71,9 @@ const faqJsonLd = {
 }
 
 export default function HomePage() {
-  const latestArticles = getArticles().slice(0, 3)
+  // Six, not three: the older guides are the ones people search for, and the
+  // home page is the strongest link they can get.
+  const latestArticles = getArticles().slice(0, 6)
 
   return (
     <>

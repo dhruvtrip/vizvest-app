@@ -15,9 +15,20 @@ const columns = [
     ],
   },
   {
+    // The guides people search for most, linked from every page. Only list
+    // articles that are already live, or the link 404s.
+    heading: 'Guides',
+    links: [
+      { label: 'Export your CSV', href: '/articles/how-to-export-trading-212-data' },
+      { label: 'Dividend tracker', href: '/articles/trading-212-dividend-tracker' },
+      { label: 'Portfolio trackers', href: '/articles/trading-212-portfolio-tracker' },
+      { label: 'Fees explained', href: '/articles/trading-212-fees-explained' },
+    ],
+  },
+  {
     heading: 'Resources',
     links: [
-      { label: 'Articles', href: '/articles' },
+      { label: 'All articles', href: '/articles' },
       { label: 'FAQ', href: '/#faqs' },
       { label: 'About', href: '/about' },
     ],
@@ -39,11 +50,11 @@ export function Footer() {
 
   return (
     <footer className="px-4 pt-8">
-      {/* Brand and signup first, then three link columns: in one row under
-          the brand on small screens, beside it on wide ones. All of it sits
-          on the same edges as the bottom bar. */}
-      <div className="mx-auto grid w-full max-w-shell grid-cols-[repeat(3,auto)] justify-between gap-x-3 gap-y-8 pb-10 sm:grid-cols-3 sm:justify-normal sm:gap-x-6 sm:gap-y-10 sm:pb-12 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] lg:gap-x-12 lg:pb-16">
-        <div className="col-span-3 flex flex-col items-start gap-4 lg:col-span-1 lg:max-w-md">
+      {/* Brand and signup first, then four link columns: two by two under
+          the brand on small screens, one row from sm, beside the brand on
+          wide ones. All of it sits on the same edges as the bottom bar. */}
+      <div className="mx-auto grid w-full max-w-shell grid-cols-2 gap-x-6 gap-y-8 pb-10 sm:grid-cols-4 sm:gap-y-10 sm:pb-12 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))] lg:gap-x-10 lg:pb-16">
+        <div className="col-span-2 flex flex-col items-start gap-4 sm:col-span-4 lg:col-span-1 lg:max-w-md">
           <Link href="/" aria-label="Vizvest home" className="inline-flex h-10 items-center rounded-md">
             <Logo height={18} />
           </Link>
