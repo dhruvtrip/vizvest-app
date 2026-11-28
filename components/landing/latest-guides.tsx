@@ -9,7 +9,7 @@ interface LatestGuidesProps {
   articles: ArticleMeta[]
 }
 
-/** The newest guides, so the home page links straight to them. */
+/** The guides, newest first, so the home page links straight to each one. */
 export function LatestGuides({ articles }: LatestGuidesProps) {
   if (articles.length === 0) return null
 

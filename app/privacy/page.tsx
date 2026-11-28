@@ -11,7 +11,7 @@ import { pageMetadata } from '@/lib/metadata'
 export const metadata: Metadata = pageMetadata({
   title: 'Privacy Policy | Vizvest',
   description:
-    'Vizvest processes your financial data locally in your browser. Your data never leaves your device. Read how we handle the small amount of analytics data we do collect.',
+    'Vizvest processes your Trading 212 data in your browser and it never leaves your device. Read how we handle the small amount of analytics we collect.',
   path: '/privacy',
 })
 

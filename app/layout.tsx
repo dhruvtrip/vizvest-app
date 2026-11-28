@@ -76,8 +76,8 @@ const siteJsonLd = {
       logo: {
         '@type': 'ImageObject',
         url: LOGO_URL,
-        width: 2008,
-        height: 2008,
+        width: 480,
+        height: 480,
       },
       description:
         'Vizvest makes a free, browser-based portfolio analyser for Trading 212 investors. It turns a Trading 212 CSV export into dividends, profit, fees and trading activity without uploading the file anywhere.',

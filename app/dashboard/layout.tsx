@@ -6,7 +6,7 @@ export const metadata: Metadata = pageMetadata({
   title: 'Trading 212 Portfolio Analyser: Upload Your CSV | Vizvest',
   socialTitle: 'Analyse your Trading 212 portfolio',
   description:
-    'Upload your Trading 212 CSV export to see holdings, dividends, realised profit, fees and trading activity. Free, no account, and the file never leaves your browser.',
+    'Upload your Trading 212 CSV export to see holdings, dividends, realised profit and fees. Free, no account, and the file never leaves your browser.',
   path: '/dashboard',
 })
 
