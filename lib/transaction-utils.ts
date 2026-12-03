@@ -18,7 +18,8 @@ export const TransactionAction = {
   INTEREST: 'Interest on cash',
   LENDING_INTEREST: 'Lending interest',
   STOCK_SPLIT_CLOSE: 'Stock split close',
-  STOCK_SPLIT_OPEN: 'Stock split open'
+  STOCK_SPLIT_OPEN: 'Stock split open',
+  RESULT_ADJUSTMENT: 'Result adjustment'
 } as const
 
 export type TransactionActionType = typeof TransactionAction[keyof typeof TransactionAction]
@@ -33,6 +34,8 @@ export type TransactionKind =
   | 'interest'
   | 'split-close'
   | 'split-open'
+  /** A correction Trading 212 makes to realised profit. Cash, tied to no stock. */
+  | 'adjustment'
   | 'other'
 
 const BUY_ACTIONS: ReadonlySet<string> = new Set([
@@ -70,6 +73,7 @@ export function classifyAction(action: unknown): TransactionKind {
   if (INTEREST_ACTIONS.has(value)) return 'interest'
   if (value === 'stock split close') return 'split-close'
   if (value === 'stock split open') return 'split-open'
+  if (value === 'result adjustment') return 'adjustment'
   return 'other'
 }
 

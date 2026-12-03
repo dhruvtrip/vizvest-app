@@ -26,6 +26,8 @@ import { cn } from '@/lib/utils'
 import { useDashboardStore } from '@/stores/useDashboardStore'
 import { getDataNotes, getPartialDataExplanation } from '@/lib/data-notes'
 import { EmailSignupDialog } from '@/components/features/email-signup-dialog'
+import { SplitReviewToast } from '@/components/features/split-review-toast'
+import { SplitReviewDialog } from '@/components/features/split-review-dialog'
 
 const EASE_OUT = [0, 0, 0.58, 1] as const
 
@@ -105,6 +107,7 @@ export default function DashboardPage () {
     selectedPositionId,
     portfolio,
     partialDataWarning,
+    isSplitReviewOpen,
     isPartialDataDismissed,
     isDataNotesDismissed,
     mergeBanner,
@@ -127,6 +130,7 @@ export default function DashboardPage () {
       selectedPositionId: state.selectedPositionId,
       portfolio: state.portfolio,
       partialDataWarning: state.partialDataWarning,
+      isSplitReviewOpen: state.isSplitReviewOpen,
       isPartialDataDismissed: state.isPartialDataDismissed,
       isDataNotesDismissed: state.isDataNotesDismissed,
       mergeBanner: state.mergeBanner,
@@ -182,7 +186,10 @@ export default function DashboardPage () {
       {hasData && <DashboardSidebar />}
 
       <main className="w-full min-w-0 flex-1">
-        <EmailSignupDialog show={showSignupDialog} />
+        {/* Never on top of the split review: that one is waiting for an answer. */}
+        <EmailSignupDialog show={showSignupDialog && !isSplitReviewOpen} />
+        <SplitReviewToast />
+        <SplitReviewDialog />
         {hasData && <DashboardPills />}
 
         {/* Status notices sit at the top of the content column, at the views' width. */}

@@ -7,49 +7,105 @@ ported from the TypeScript in lib/portfolio, and uses exact arithmetic
 (fractions) throughout. scripts/verify/parity.test.ts runs both and compares
 them field by field.
 
-Usage:  python3 scripts/verify/reference.py export.csv [more.csv ...]
+Usage:  python3 scripts/verify/reference.py [--decisions JSON] export.csv [more.csv ...]
         (several files are merged and de-duplicated, as an upload of several files is)
+        --decisions: what the user said about stock splits, as the dashboard holds it:
+        {"answers": [{"id", "factor" or null}], "switchedOff": [{"positionId", "source", "factor", "afterDay", "dayKey"}]}
 
 Rules
 -----
 * Base currency: the most common "Currency (Total)". Rows in another currency
   count for nothing in money terms.
 * Buy volume = sum of Total on buys; sell volume = sum of Total on sells.
-* Realised profit = sum of the Result column on sells.
+* Realised profit = sum of the Result column on sells, plus the Total of every
+  "Result adjustment" row (cash, tied to no stock).
 * Fees = every column whose name contains fee, tax, duty or levy, except
   Withholding tax.
 * Dividends: Total is the net received. Withholding tax is used as is when it
   is in the base currency, otherwise multiplied by Total / (shares x price).
   Year-on-year growth compares with the calendar year before.
-* Shares: an average-cost ledger per (ISIN, price currency). A sell must
+* A company is one ISIN. ISINs the split table (lib/portfolio/known-splits.ts)
+  lists for one security are the same company, named by the first of them.
+* Shares: an average-cost ledger per (company, price currency). A sell must
   satisfy  Result = (Total + fees) - shares x average cost  within 0.03.
-  A missing stock split is accepted only when the price jumps by a standard
-  ratio between two trades and the ratio makes every sell of the listing match.
+* Stock splits come from four places:
+  1. split rows in the export (a close row and an open row of one ticker a
+     moment apart; the pairs of a company within a day are one split);
+  2. the split table, for a company traded on both sides of the split or still
+     held when it happened. Near a large split the boundary follows the sells
+     and the prices, not the calendar;
+  3. the user, who confirms a suspected split (below) with a ratio;
+  4. inference: a whole-number ratio that fits the price jump between two
+     trades, makes every sell of the listing match, is proven by sells worth
+     at least 3.00 at cost, and is the only ratio that does.
+  Splits of the last two kinds are carried to the company's other listings.
+  The user can switch off a split of the table or an inferred one.
+* A price that changes at least four times over between two trades at most 45
+  days apart, with shares held, is a suspected split unless sells worth at
+  least 3.00 at cost rule out every ratio that fits. It is not applied; the
+  listing's share count is unconfirmed until the user answers.
+* A dividend paid on more shares than the trades show held in the 120 days
+  before it proves that part of the history is missing.
+* The account's cash can never be below zero. When the running total of the
+  rows goes more than 1 below, the file starts after the account did.
 """
 import csv
 import json
 import math
+import os
 import re
 import sys
-from collections import Counter, OrderedDict, defaultdict
-from datetime import datetime, timedelta, timezone
+from collections import Counter, OrderedDict
+from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction as F
 
 TOLERANCE = F(3, 100)
 SHARE_EPSILON = F(1, 10**7)
-RATIOS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 100]
-PRICE_BAND = 1.5
+# Ratios an inferred split may have: every whole number from 2 to 100, and the same in reverse.
+# 3:2 moves the price too little to be told from an ordinary day, so only the table can state it.
+RATIOS = [f for n in range(2, 101) for f in (F(n), F(1, n))]
+PRICE_BAND = F(3, 2)
 MAX_INFERRED = 5
+# What the sells proving an inferred split must have cost in total: 100 times the tolerance.
+# Sells that speak against a suspected split need the same weight to rule it out.
+MIN_EVIDENCE = 100 * TOLERANCE
+# A price changing this many times over between two trades no more than this far apart may be a split.
+JUMP_MIN_RATIO = F(4)
+JUMP_MAX_GAP_MS = 45 * 86_400_000
+
+DAY_MS = 86_400_000
+# The two rows of a split in the export are written at most this far apart.
+PAIR_WINDOW_MS = 60_000
+# A split of the table takes effect at 02:00 UTC on its effective date ...
+KNOWN_SPLIT_TIME = '02:00:00'
+# ... is the export's own split when the export states one within a week of it ...
+SAME_SPLIT_MS = 7 * DAY_MS
+# ... and, when it moves the price by at least this ratio, may sit anywhere from the first
+# trade of the day before to the first trade a week after.
+LOOSE_RATIO = F(3, 2)
+LOOSE_BEFORE_MS = DAY_MS
+LOOSE_AFTER_MS = 7 * DAY_MS
+
+DIVIDEND_LOOKBACK_DAYS = 120
+CASH_TOLERANCE = 1
 
 BUYS = {'market buy', 'limit buy', 'stop buy', 'stop limit buy'}
 SELLS = {'market sell', 'limit sell', 'stop sell', 'stop limit sell'}
 INTEREST = {'interest on cash', 'lending interest'}
-MONEY_KINDS = {'buy', 'sell', 'dividend', 'deposit', 'withdrawal', 'interest'}
+MONEY_KINDS = {'buy', 'sell', 'dividend', 'deposit', 'withdrawal', 'interest', 'adjustment'}
+SPLIT_KINDS = {'split-close', 'split-open'}
 NOT_A_FEE = {'Price / share', 'Result', 'Total', 'Withholding tax', 'Charge amount'}
 WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+REASON_PRIORITY = ['shortfall', 'mismatch', 'dividend', 'jump', 'currency', 'untraded']
+# Most trusted first: when two listings state the same split, the better source describes it.
+SOURCE_TRUST = ['export', 'known', 'confirmed', 'inferred']
+MISSING_HISTORY = {'shortfall', 'mismatch', 'dividend', 'untraded'}
 
 NUMBER = re.compile(r'[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?')
 TIME = re.compile(r'\s*(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?\s*(Z|[+-]\d{2}:?\d{2})?\s*')
+
+KNOWN_SPLITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lib', 'portfolio',
+                                 'known-splits.ts')
 
 
 def number(text):
@@ -92,6 +148,8 @@ def kind_of(action):
         return 'split-close'
     if a == 'stock split open':
         return 'split-open'
+    if a == 'result adjustment':
+        return 'adjustment'
     return 'other'
 
 
@@ -157,18 +215,26 @@ def read_file(path):
 
 
 def merge(files):
-    """Rows with the same ID are one row. Rows without an ID are duplicates only across files."""
+    """Rows with the same ID are one row. Rows without an ID are duplicates only across files.
+
+    The two rows of a stock split may share an ID, so they are told apart by what they are.
+    The same dividend is labelled differently from one export to the next, so a dividend
+    without an ID is recognised by being a dividend, not by its label.
+    """
     kept, seen_ids, known = [], set(), Counter()
     for rows in files:
         in_file = Counter()
         for row in rows:
             if row.id:
-                if row.id in seen_ids:
+                identity = (row.id, row.kind if row.kind in SPLIT_KINDS else None)
+                if identity in seen_ids:
                     continue
-                seen_ids.add(row.id)
+                seen_ids.add(identity)
                 kept.append(row)
                 continue
-            key = (row.time_text, row.action, row.ticker, row.shares, row.total, row.currency)
+            label = 'dividend' if row.kind == 'dividend' else row.action
+            # An unreadable Total counts as zero everywhere, so it does here.
+            key = (row.time_text, label, row.ticker, row.shares, row.total or F(0), row.currency)
             in_file[key] += 1
             if in_file[key] > known[key]:
                 kept.append(row)
@@ -177,14 +243,173 @@ def merge(files):
     return kept
 
 
-def replay(trades, splits):
+# ---- stock splits: the table and the export's own rows -----------------------
+
+def read_known_splits():
+    """ISIN -> the listed security it belongs to, from lib/portfolio/known-splits.ts.
+
+    The table is data, shared with the dashboard: one security per line with its
+    ISINs (current one first) and its splits (effective date, new shares, old shares).
+    """
+    with open(KNOWN_SPLITS_FILE, encoding='utf-8') as handle:
+        text = handle.read()
+    by_isin, read = {}, 0
+    for line in text.splitlines():
+        if not re.match(r'\s*\{\s*name:', line):
+            continue
+        isins = re.search(r'isins:\s*\[([^\]]*)\]', line)
+        codes = re.findall(r"'([^']+)'", isins.group(1)) if isins else []
+        splits = [(day, int(new), int(old)) for day, new, old in re.findall(
+            r"effectiveDate:\s*'(\d{4}-\d{2}-\d{2})',\s*newShares:\s*(\d+),\s*oldShares:\s*(\d+)", line)]
+        if not codes or not splits:
+            raise ValueError('known-splits.ts: cannot read the line starting %r' % line.strip()[:40])
+        read += len(splits)
+        security = dict(isins=codes, splits=splits)
+        for code in codes:
+            by_isin[code] = security
+    if read == 0 or read != len(re.findall(r"effectiveDate:\s*'", text)):
+        raise ValueError('known-splits.ts: its layout changed, the reference can no longer read it')
+    return by_isin
+
+
+def company_of(row, table):
+    """The company a row belongs to: its ISIN (the current one, when the table knows several), else its ticker."""
+    if row.isin:
+        security = table.get(row.isin.upper())
+        return security['isins'][0] if security else row.isin
+    return 'ticker:' + row.ticker if row.ticker else None
+
+
+def ratio_label(factor):
+    """20:1, 1:15, 3:2 - the smallest old-share count up to 100 that gives whole new shares."""
+    for old in range(1, 101):
+        new = js_round(factor * old)
+        if new > 0 and abs(F(new, old) - factor) < F(1, 10**9):
+            return '%d:%d' % (new, old)
+    return '%s:1' % (('%.4f' % (js_round(factor * 10**4) / 10**4)).rstrip('0').rstrip('.'))
+
+
+def simple_ratio(value):
+    """A number given in decimals as the ratio it stands for: 0.0666666667 is 1:15. Others stay as given."""
+    for old in range(1, 101):
+        new = js_round(value * old)
+        if new > 0 and abs(F(new, old) - value) < F(1, 10**9):
+            return F(new, old)
+    return value
+
+
+def read_decisions(text):
+    """What the user said about stock splits.
+
+    `answers`: suspected-split id -> the factor to apply, or None for "not a split" (also when the
+    factor given is no usable ratio). `switched_off`: splits of the table, or inferred ones, that
+    the user says did not happen.
+    """
+    given = json.loads(text, parse_float=F, parse_constant=lambda name: None) if text else {}
+    answers = {}
+    for answer in given.get('answers') or []:
+        factor = answer.get('factor')
+        usable = isinstance(factor, (int, F)) and not isinstance(factor, bool) and factor > 0 and factor != 1
+        answers[answer['id']] = simple_ratio(F(factor)) if usable else None
+    switched_off = []
+    for off in given.get('switchedOff') or []:
+        factor = off.get('factor')
+        if isinstance(factor, (int, F)) and not isinstance(factor, bool) and factor > 0:
+            switched_off.append(dict(positionId=off.get('positionId'), source=off.get('source'), factor=F(factor),
+                                     afterDay=off.get('afterDay'), dayKey=off.get('dayKey') or ''))
+    return dict(answers=answers, switched_off=switched_off)
+
+
+def is_switched_off(decisions, pid, source, factor, after_day, day):
+    """Whether the user switched this split off: same company, source and ratio, and the stretches of
+    days the two can have happened in overlap (each listing narrows the stretch differently)."""
+    for off in decisions['switched_off']:
+        if off['positionId'] != pid or off['source'] != source or abs(off['factor'] / factor - 1) >= F(1, 10**9):
+            continue
+        if (off['dayKey'] if off['afterDay'] is None else off['afterDay']) <= day \
+                and (day if after_day is None else after_day) <= off['dayKey']:
+            return True
+    return False
+
+
+def splits_in_export(rows):
+    """Splits the export states, per company and oldest first, and how many split rows could not be used.
+
+    A split is a close row (the holding before) and an open row (the holding after) of the same
+    ticker, written within a minute of each other in either order. Every listing of the company
+    gets its own pair, so the pairs of a company within a day of the first are one split; its
+    ratio is read from the pair with the largest holding, where rounding matters least.
+    """
+    halves, unusable = OrderedDict(), 0
+    for row in rows:
+        if row.kind not in SPLIT_KINDS:
+            continue
+        if row.pid is None or row.when is None:
+            unusable += 1
+            continue
+        halves.setdefault((row.pid, row.ticker), {'split-close': [], 'split-open': []})[row.kind].append(row)
+
+    pairs = OrderedDict()
+    for (pid, _ticker), half in halves.items():
+        free = list(half['split-open'])
+        for close in half['split-close']:
+            near = [o for o in free if abs(o.ms - close.ms) <= PAIR_WINDOW_MS]
+            if not near:
+                unusable += 1
+                continue
+            partner = min(near, key=lambda o: abs(o.ms - close.ms))  # the first of equally near rows
+            free = [o for o in free if o is not partner]
+            usable = close.shares is not None and close.shares > 0 and partner.shares is not None and partner.shares > 0
+            factor = partner.shares / close.shares if usable else None
+            if factor is None or abs(factor - 1) < F(1, 10**9):
+                unusable += 2
+                continue
+            later = partner if partner.ms >= close.ms else close
+            pairs.setdefault(pid, []).append(dict(ms=later.ms, day=later.day, factor=factor,
+                                                  ratio=ratio_label(factor), holding=close.shares))
+        unusable += len(free)
+
+    stated = {}
+    for pid, found in pairs.items():
+        splits = []
+        for pair in sorted(found, key=lambda s: (s['ms'], -s['holding'])):
+            first = splits[-1] if splits else None
+            if first is not None and pair['ms'] - first['ms'] <= DAY_MS:
+                if pair['holding'] > first['holding']:
+                    splits[-1] = dict(pair, ms=first['ms'], day=first['day'])
+                continue
+            splits.append(pair)
+        stated[pid] = splits
+    return stated, unusable
+
+
+def splits_in_table(pid, table, stated):
+    """The table's splits for a company, oldest first, without those the export states itself."""
+    security = table.get(pid.strip().upper())
+    listed = []
+    for day, new, old in (security['splits'] if security else []):
+        when = moment('%s %s' % (day, KNOWN_SPLIT_TIME))
+        if when is None:
+            continue
+        ms = millis(when)
+        if any(abs(s['ms'] - ms) <= SAME_SPLIT_MS for s in stated):
+            continue
+        listed.append(dict(ms=ms, day=when.strftime('%Y-%m-%d'), factor=F(new, old), ratio='%d:%d' % (new, old)))
+    return sorted(listed, key=lambda s: s['ms'])
+
+
+# ---- the share ledger of one listing -----------------------------------------
+
+def replay(trades, factors):
+    """Average-cost replay of a listing. `factors`: place in the trades -> what the holding is multiplied by
+    just before that trade (the number of trades as place: after the last one)."""
     shares, cost = F(0), F(0)
-    shortfalls, mismatches = [], []
-    checked = matched = 0
+    shortfalls, mismatches, matched_cost = [], [], {}
+    checked = 0
     first_bad, last_good, last_good_before_bad = -1, -1, -1
     for i, t in enumerate(trades):
-        if i in splits:
-            shares *= splits[i]
+        if i in factors:
+            shares *= factors[i]
         if t['buy']:
             shares += t['shares']
             cost += t['amount']
@@ -200,7 +425,7 @@ def replay(trades, splits):
         if t['result'] is not None:
             checked += 1
             if abs(t['amount'] - sold_cost - t['result']) <= TOLERANCE:
-                matched += 1
+                matched_cost[i] = sold_cost
                 last_good = i
             else:
                 mismatches.append(i)
@@ -210,57 +435,463 @@ def replay(trades, splits):
         shares -= t['shares']
         if shares < SHARE_EPSILON:
             shares, cost = F(0), F(0)
-    if len(trades) in splits:
-        shares *= splits[len(trades)]
+    if len(trades) in factors:
+        shares *= factors[len(trades)]
     return dict(shares=shares, cost=cost, shortfalls=shortfalls, mismatches=mismatches, checked=checked,
-                matched=matched, first_bad=first_bad, last_good_before_bad=last_good_before_bad,
+                matched=len(matched_cost), matched_cost=matched_cost,
+                failing=set(mismatches) | {i for i, _ in shortfalls},
+                first_bad=first_bad, last_good_before_bad=last_good_before_bad,
                 bad=len(shortfalls) + len(mismatches))
 
 
-def infer_split(trades, splits, current):
+def factors_of(splits):
+    """Splits placed in a listing -> the factor at each place (two at one place multiply)."""
+    factors = {}
+    for split in splits:
+        factors[split['position']] = factors.get(split['position'], F(1)) * split['factor']
+    return factors
+
+
+def place_at(trades, ms):
+    """Place of the first trade at or after a time; the number of trades when there is none."""
+    return next((n for n, t in enumerate(trades) if t['ms'] >= ms), len(trades))
+
+
+def off_by(ratio):
+    """How far a price ratio is from 1, whichever way: 2 for both a doubling and a halving."""
+    return ratio if ratio >= 1 else 1 / ratio
+
+
+def trades_on_wrong_side(trades, position, lo, hi, factor):
+    """How many of trades[lo:hi] have a price that puts them on the other side of a split placed at `position`.
+
+    The trades just outside the range are on a known side. Each trade in the range is held
+    against the one of them nearer in time: if its price is nearer that neighbour's as it is
+    than after shifting by the split ratio, it is on the neighbour's side.
+    """
+    before = trades[lo - 1] if lo > 0 else None
+    after = trades[hi] if hi < len(trades) else None
+    if before is None and after is None:
+        return 0
+    wrong = 0
+    for i in range(lo, hi):
+        price = trades[i]['price']
+        if price <= 0:
+            continue
+        ms = trades[i]['ms']
+        if before is not None and (after is None or ms - before['ms'] <= after['ms'] - ms):
+            if before['price'] <= 0:
+                continue
+            # Equally near either way counts as the same side as the earlier neighbour.
+            pre_split = off_by(price / before['price']) <= off_by(price * factor / before['price'])
+        else:
+            if after['price'] <= 0:
+                continue
+            pre_split = off_by(price / (after['price'] * factor)) < off_by(price / after['price'])
+        if pre_split != (i < position):
+            wrong += 1
+    return wrong
+
+
+def place_split(trades, placed, factor, lo, hi, preferred):
+    """Where in lo..hi a split belongs, or -1 when every place makes a matching sell stop matching.
+
+    Best is: fewest failing sells, then most matching sells, then fewest trades whose
+    price is on the wrong side, then nearest to `preferred`. Place 0 is before anything
+    was held, so there the split changes nothing.
+    """
+    without = replay(trades, factors_of(placed))
+    best = None
+    for position in range(lo, hi + 1):
+        outcome = without
+        if position > 0:
+            outcome = replay(trades, factors_of(placed + [dict(position=position, factor=factor)]))
+        if outcome['matched'] < without['matched']:
+            continue
+        score = (outcome['bad'], -outcome['matched'], trades_on_wrong_side(trades, position, lo, hi, factor),
+                 abs(position - preferred))
+        if best is None or score < best[0]:
+            best = (score, position)
+    return best[1] if best else -1
+
+
+def ratios_fitting_price(trades, position):
+    """The candidate ratios within the price band of the jump between the trades either side of `position`."""
+    if not 1 <= position < len(trades):
+        return []
+    before, after = trades[position - 1]['price'], trades[position]['price']
+    if before <= 0 or after <= 0:
+        return []
+    jump = before / after
+    return [factor for factor in RATIOS if factor / PRICE_BAND <= jump <= factor * PRICE_BAND]
+
+
+def infer_one_split(trades, factors, current):
+    """One missing split that makes the first failing sell match: (place, factor) or None.
+
+    It lies between the last sell that matched and the first that failed. Among the
+    candidates the one leaving the fewest failures wins, then the ratio nearest the price jump.
+    """
     first_bad = current['first_bad']
     if first_bad < 1:
         return None
     best = None
     for position in range(max(1, current['last_good_before_bad'] + 1), first_bad + 1):
-        if position in splits:
+        if position in factors:
             continue
-        before, after = trades[position - 1]['price'], trades[position]['price']
-        if not before or not after or before <= 0 or after <= 0:
+        for factor in ratios_fitting_price(trades, position):
+            trial = dict(factors)
+            trial[position] = factor
+            outcome = replay(trades, trial)
+            if outcome['first_bad'] != -1 and outcome['first_bad'] <= first_bad:
+                continue
+            jump = trades[position - 1]['price'] / trades[position]['price']
+            score = (outcome['bad'], off_by(jump / factor))
+            if best is None or score < best[0]:
+                best = (score, position, factor)
+    return (best[1], best[2]) if best else None
+
+
+def infer_splits(trades, placed):
+    """The splits missing from a listing whose sells do not match, or None. All or nothing."""
+    factors = factors_of(placed)
+    found = []
+    attempt = replay(trades, factors)
+    while attempt['bad'] and len(found) < MAX_INFERRED:
+        step = infer_one_split(trades, factors, attempt)
+        if step is None:
+            break
+        factors[step[0]] = step[1]
+        found.append(step)
+        attempt = replay(trades, factors)
+    if not found or attempt['bad']:
+        return None
+
+    for position, factor in found:
+        rest = {p: f for p, f in factors.items() if p != position}
+        # Proof: sells after the split that fail without it and match with it, big enough to
+        # pin the average cost (any ratio fits a sale of a few cents).
+        failing_without = replay(trades, rest)['failing']
+        evidence = sum((cost for i, cost in attempt['matched_cost'].items()
+                        if i >= position and i in failing_without), F(0))
+        if evidence < MIN_EVIDENCE:
+            return None
+        # And no other ratio may do the same.
+        for other in ratios_fitting_price(trades, position):
+            if other != factor and replay(trades, {**rest, position: other})['bad'] == 0:
+                return None
+
+    return [dict(position=position, factor=factor, ratio=ratio_label(factor), source='inferred',
+                 dayKey=trades[position]['day'], afterDay=trades[position - 1]['day'])
+            for position, factor in found]
+
+
+def jump_id(key, before, after):
+    """Names the price change between two neighbouring trades of a listing: the listing and the two
+    timestamps (milliseconds since 1970, UTC), written as the dashboard writes numbers."""
+    def text(ms):
+        return '-Infinity' if ms == -math.inf else str(ms)
+    return '%s|%s|%s' % (key, text(before['ms']), text(after['ms']))
+
+
+def suspected_splits(key, trades, placed, current, answered):
+    """Price changes between neighbouring trades that look like a split nothing in the listing rules out.
+
+    The price before is put in the share units of the later trade (divided by a split already
+    placed between the two), so a split that was applied leaves no jump. A ratio that fits is
+    ruled out when applying it makes sells stop matching their Result and those sells cost at
+    least `MIN_EVIDENCE` in all: they prove the shares were counted in the same units on both
+    sides. While a ratio survives, the file cannot tell a split from a market move.
+    """
+    factors = factors_of(placed)
+    found = []
+    held = F(0)
+    for i, trade in enumerate(trades):
+        here = factors.get(i, F(1))
+        held *= here
+        previous = trades[i - 1] if i > 0 else None
+        # With nothing held, a split between the two trades changes nothing.
+        if previous is not None and held > SHARE_EPSILON and trade['ms'] - previous['ms'] <= JUMP_MAX_GAP_MS:
+            price_before = previous['price'] / here
+            jump = price_before / trade['price'] if price_before > 0 and trade['price'] > 0 else F(1)
+            name = jump_id(key, previous, trade)
+            if (jump >= JUMP_MIN_RATIO or jump <= 1 / JUMP_MIN_RATIO) and name not in answered:
+                fitting = [f for f in RATIOS if f / PRICE_BAND <= jump <= f * PRICE_BAND]
+                if not fitting:
+                    # Beyond the ratios inference tries: the whole ratio nearest the change.
+                    fitting = [F(js_round(jump)) if jump >= 1 else 1 / F(js_round(1 / jump))]
+                still_open = []
+                for factor in fitting:
+                    matched = replay(trades, {**factors, i: here * factor})['matched_cost']
+                    against = sum((cost for sell, cost in current['matched_cost'].items() if sell not in matched), F(0))
+                    if against < MIN_EVIDENCE:
+                        still_open.append(factor)
+                still_open.sort(key=lambda f: off_by(jump / f))  # nearest the change first
+                if still_open:
+                    found.append(dict(id=name, afterDay=previous['day'], dayKey=trade['day'],
+                                      priceBefore=price_before, priceAfter=trade['price'],
+                                      times=off_by(jump), factors=still_open))
+        held = held + trade['shares'] if trade['buy'] else max(F(0), held - trade['shares'])
+    return found
+
+
+def confirmed_splits(key, trades, answers):
+    """The suspected splits of this listing that the user confirmed, placed between the two trades
+    they were seen between. An id names two timestamps; the first pair of trades with them gets it."""
+    confirmed, used = [], set()
+    for i in range(1, len(trades)):
+        name = jump_id(key, trades[i - 1], trades[i])
+        factor = answers.get(name)
+        if factor is None or name in used:
             continue
-        jump = float(before / after)
-        for ratio in RATIOS:
-            for factor in (F(ratio), F(1, ratio)):
-                if jump < float(factor) / PRICE_BAND or jump > float(factor) * PRICE_BAND:
+        used.add(name)
+        confirmed.append(dict(position=i, factor=factor, ratio=ratio_label(factor), source='confirmed',
+                              dayKey=trades[i]['day'], afterDay=trades[i - 1]['day']))
+    return confirmed
+
+
+def settle(trades, listing, listed, infer):
+    """Applies the export's splits, the table's and those the user confirmed to a listing, then
+    infers what is still missing. `listing`: its key, company, export splits and the user's decisions."""
+    placed = []
+    for split in listing['stated']:
+        position = place_at(trades, split['ms'])
+        if position == 0:
+            continue  # nothing was held yet
+        placed.append(dict(position=position, factor=split['factor'], ratio=split['ratio'], source='export',
+                           dayKey=split['day'], afterDay=None))
+    for split in listed:
+        by_date = lo = hi = place_at(trades, split['ms'])
+        if split['factor'] >= LOOSE_RATIO or split['factor'] <= 1 / LOOSE_RATIO:
+            lo = place_at(trades, split['ms'] - LOOSE_BEFORE_MS)
+            hi = place_at(trades, split['ms'] + LOOSE_AFTER_MS)
+        position = place_split(trades, placed, split['factor'], lo, hi, by_date)
+        if position > 0:
+            placed.append(dict(position=position, factor=split['factor'], ratio=split['ratio'], source='known',
+                               dayKey=split['day'], afterDay=None))
+    placed += confirmed_splits(listing['key'], trades, listing['decisions']['answers'])
+    outcome = replay(trades, factors_of(placed))
+    if infer and outcome['bad']:
+        inferred = infer_splits(trades, placed)
+        # All or nothing: without one the user switched off, the others no longer reconcile the listing.
+        if inferred and not any(is_switched_off(listing['decisions'], listing['pid'], 'inferred', s['factor'],
+                                                s['afterDay'], s['dayKey']) for s in inferred):
+            placed = placed + inferred
+            outcome = replay(trades, factors_of(placed))
+    return dict(trades=trades, placed=placed, outcome=outcome)
+
+
+def settle_listing(trades, listing, listed):
+    """Timestamps are whole seconds, so a buy and a sell in the same second may have happened either
+    way round. The file's order is tried first, then sells first, then buys first; the first order
+    in which everything reconciles is used, else the file's."""
+    orders = [trades]
+    if any(a['ms'] == b['ms'] and a['buy'] != b['buy'] for a, b in zip(trades, trades[1:])):
+        orders.append(sorted(trades, key=lambda t: (t['ms'], t['buy'])))
+        orders.append(sorted(trades, key=lambda t: (t['ms'], not t['buy'])))
+    first = None
+    for order in orders:
+        settled = settle(order, listing, listed, listing['infer'])
+        if settled['outcome']['bad'] == 0:
+            return settled
+        first = first or settled
+    return first
+
+
+def stretch_of(trades, split):
+    """The two trade times a placed split lies between."""
+    position = split['position']
+    return (trades[position - 1]['ms'] if position >= 1 else -math.inf,
+            trades[position]['ms'] if position < len(trades) else math.inf)
+
+
+def share_bracketed_splits(listings):
+    """A split is the company's, so one inferred or confirmed on a listing is given to its other
+    listings: placed between the two trade times that bracket it on the listing it was found on,
+    where the sibling's own sells and prices fit. A sibling whose sells it would contradict is left alone."""
+    for source in listings:
+        for split in [s for s in source['placed'] if s['source'] in ('inferred', 'confirmed')]:
+            after, before = stretch_of(source['trades'], split)
+            for sibling in listings:
+                if sibling is source:
                     continue
-                candidate = dict(splits)
-                candidate[position] = factor
-                outcome = replay(trades, candidate)
-                if outcome['first_bad'] != -1 and outcome['first_bad'] <= first_bad:
+                trades = sibling['trades']
+                has_it = False
+                for other in sibling['placed']:
+                    own_after, own_before = stretch_of(trades, other)
+                    if abs(other['factor'] / split['factor'] - 1) <= F(1, 10**9) and own_after < before and own_before > after:
+                        has_it = True
+                if has_it:
                     continue
-                distance = abs(math.log(jump / float(factor)))
-                if best is None or outcome['bad'] < best[0] or (outcome['bad'] == best[0] and distance < best[1]):
-                    best = (outcome['bad'], distance, position, factor)
-    return (best[2], best[3]) if best else None
+                lo = next((n for n, t in enumerate(trades) if t['ms'] > after), len(trades))
+                hi = place_at(trades, before)
+                position = place_split(trades, sibling['placed'], split['factor'], lo, hi, hi)
+                if position <= 0:
+                    continue
+                # The sibling's own trades may narrow down when the split happened.
+                last_before = trades[position - 1]['day']
+                first_after = trades[position]['day'] if position < len(trades) else None
+                sibling['placed'].append(dict(
+                    position=position, factor=split['factor'], ratio=split['ratio'], source=split['source'],
+                    dayKey=first_after if first_after is not None and first_after < split['dayKey'] else split['dayKey'],
+                    afterDay=split['afterDay'] if split['afterDay'] is not None and split['afterDay'] > last_before
+                    else last_before))
+                sibling['outcome'] = replay(trades, factors_of(sibling['placed']))
 
 
-def ratio_label(factor):
-    if factor >= 1 and factor.denominator == 1:
-        return '%d:1' % factor.numerator
-    if factor < 1 and factor.numerator == 1:
-        return '1:%d' % factor.denominator
-    return '%s:1' % (('%.4f' % float(factor)).rstrip('0').rstrip('.'))
+def build_ledger(rows, table, decisions):
+    """Every listing's ledger, per company, and the suspected splits the user has not answered.
+    Sets `adjusted` (shares in today's units) on every trade."""
+    answered = set(decisions['answers'])
+    suspected = []
+    companies = OrderedDict()
+    for index, row in enumerate(rows):
+        if row.kind not in ('buy', 'sell') or row.pid is None or not row.shares or row.shares <= 0:
+            continue
+        total = abs(row.amount)
+        companies.setdefault(row.pid, OrderedDict()).setdefault(row.price_currency, []).append(dict(
+            index=index, buy=row.kind == 'buy', shares=row.shares, price=row.price or F(0),
+            amount=total - row.fee_total if row.kind == 'buy' else total + row.fee_total,
+            result=None if row.kind == 'buy' else row.result_base,
+            day=row.day, ms=row.ms, in_base=row.in_base))
+
+    stated_by_company, unusable_split_rows = splits_in_export(rows)
+    ledger = {}
+    for pid, by_currency in companies.items():
+        stated = stated_by_company.get(pid, [])
+        # Listings in the order of their names (company|price currency), so nothing depends on which
+        # one the file mentions first. Trades oldest first; those sharing a timestamp keep the file's order.
+        members = []
+        for currency in sorted(by_currency, key=lambda c: '%s|%s' % (pid, c)):
+            trades = sorted(by_currency[currency], key=lambda t: t['ms'])
+            members.append(dict(
+                key='%s|%s' % (pid, currency), pid=pid, currency=currency, trades=trades, stated=stated,
+                decisions=decisions,
+                # Trades left out for their currency make the replay meaningless: nothing is inferred from it.
+                infer=all(t['in_base'] for t in trades)))
+
+        # A split of the table matters to a company traded on both sides of it, or still held when
+        # it happened. A position closed before it and never traded again stays as traded.
+        listed = []
+        for split in splits_in_table(pid, table, stated):
+            if is_switched_off(decisions, pid, 'known', split['factor'], None, split['day']):
+                continue
+            if not any(t['ms'] < split['ms'] for m in members for t in m['trades']):
+                continue
+            traded_after = any(t['ms'] >= split['ms'] for m in members for t in m['trades'])
+            if traded_after or sum((settle(m['trades'], m, listed, False)['outcome']['shares'] for m in members),
+                                   F(0)) > SHARE_EPSILON:
+                listed.append(split)
+
+        settled = [dict(m, **settle_listing(m['trades'], m, listed)) for m in members]
+        share_bracketed_splits(settled)
+
+        ledger[pid] = []
+        for listing in settled:
+            trades, outcome = listing['trades'], listing['outcome']
+            reason = None
+            if not listing['infer']:
+                reason = 'currency'
+            elif outcome['shortfalls']:
+                reason = 'shortfall'
+            elif outcome['mismatches']:
+                reason = 'mismatch'
+            # Only a listing that reconciles is asked about price jumps: elsewhere the count is in doubt already.
+            jumps = suspected_splits(listing['key'], trades, listing['placed'], outcome, answered) if reason is None else []
+            if jumps:
+                reason = 'jump'
+            suspected += [dict(jump, positionId=pid, currency=listing['currency']) for jump in jumps]
+            # Every trade's shares in today's units: multiplied by each split that came after it.
+            factors = factors_of(listing['placed'])
+            later = [F(1)] * len(trades)
+            running = factors.get(len(trades), F(1))
+            for n in range(len(trades) - 1, -1, -1):
+                later[n] = running
+                running *= factors.get(n, F(1))
+            for n, t in enumerate(trades):
+                rows[t['index']].adjusted = t['shares'] * later[n]
+            ledger[pid].append(dict(
+                key=listing['key'],
+                shares=outcome['shares'], cost=None if reason else outcome['cost'], reason=reason,
+                jump=dict(afterDay=jumps[0]['afterDay'], dayKey=jumps[0]['dayKey']) if jumps else None,
+                splits=[dict(dayKey=s['dayKey'], afterDay=s['afterDay'], ratio=s['ratio'], source=s['source'],
+                             factor=s['factor'])
+                        for s in sorted(listing['placed'], key=lambda s: (s['position'], s['dayKey']))],
+                missing=sum((short * later[n] for n, short in outcome['shortfalls']), F(0)),
+                checked=outcome['checked'], matched=outcome['matched']))
+    return ledger, unusable_split_rows, suspected
 
 
-def position_id(row):
-    return row.isin or ('ticker:' + row.ticker if row.ticker else None)
+# ---- positions ---------------------------------------------------------------
+
+def company_splits(listings):
+    """A company's splits, oldest first. The same split shows once on each listing it was applied to:
+    the same ratio, and the stretches of days it can have happened in overlap. Two splits of one
+    listing are always two splits. Where listings disagree on the source, the most trusted one
+    describes the split; where its day is only known as a stretch between two trades, each listing
+    narrows it and the narrowest stretch is kept."""
+    merged = []  # [the split, the listings it was seen on]
+    for listing in listings:
+        for split in listing['splits']:
+            earliest = split['dayKey'] if split['afterDay'] is None else split['afterDay']
+            entry = next((e for e in merged if listing['key'] not in e[1]
+                          and abs(e[0]['factor'] / split['factor'] - 1) < F(1, 10**9)
+                          and (e[0]['dayKey'] if e[0]['afterDay'] is None else e[0]['afterDay']) <= split['dayKey']
+                          and earliest <= e[0]['dayKey']), None)
+            if entry is None:
+                merged.append([dict(split), {listing['key']}])
+                continue
+            entry[1].add(listing['key'])
+            same = entry[0]
+            if SOURCE_TRUST.index(split['source']) < SOURCE_TRUST.index(same['source']):
+                entry[0] = dict(split)
+            elif split['source'] == same['source'] and split['afterDay'] is not None and same['afterDay'] is not None:
+                same['dayKey'] = min(same['dayKey'], split['dayKey'])
+                same['afterDay'] = max(same['afterDay'], split['afterDay'])
+    return sorted((split for split, _ in merged), key=lambda s: s['dayKey'])
+
+
+def days_between(from_day, to_day):
+    return (date(*map(int, to_day.split('-'))) - date(*map(int, from_day.split('-')))).days
+
+
+def uncovered_dividend_shares(balances, dividends, splits):
+    """The most shares a dividend was paid on beyond what the trades show held, in today's units.
+
+    A dividend row states the holding on its record date, at most 120 days before the
+    payment. `balances`: (time, shares held after the trade), oldest first.
+    """
+    worst = F(0)
+    for ms, day, stated in dividends:
+        start = ms - DIVIDEND_LOOKBACK_DAYS * DAY_MS
+        # The most held at any moment of the stretch: what was held going into it, and after each trade in it.
+        most = F(0)
+        for at, held in balances:
+            if at > ms:
+                break
+            most = held if at < start else max(most, held)
+        most = max(most, F(0))
+        shares = stated
+        for split in splits:
+            earliest = split['dayKey'] if split['afterDay'] is None else split['afterDay']
+            if earliest > day:
+                shares *= split['factor']  # after the payment: restated in full
+            elif split['dayKey'] and days_between(split['dayKey'], day) <= DIVIDEND_LOOKBACK_DAYS:
+                # May lie between record date and payment: the smaller count gets the benefit of the doubt.
+                shares *= min(F(1), split['factor'])
+        if shares - most > max(SHARE_EPSILON, shares / 10**6):
+            worst = max(worst, shares - most)
+    return worst
 
 
 def millis(when):
     return int(when.timestamp() * 1000)
 
 
-def calculate(rows, forced_base=None):
+def calculate(rows, forced_base=None, decisions=None):
+    table = read_known_splits()
+    decisions = decisions or read_decisions(None)
+
     counts = OrderedDict()
     for row in rows:
         if row.currency:
@@ -273,10 +904,12 @@ def calculate(rows, forced_base=None):
                 base, top = currency, count
 
     for row in rows:
+        row.ms = millis(row.when) if row.when else -math.inf
+        row.day = row.when.strftime('%Y-%m-%d') if row.when else ''
         row.in_base = row.currency == base
         row.amount = row.total if (row.in_base and row.total is not None) else F(0)
         row.fee_total = sum((a for _, a, c in row.fees if (c or row.currency) == base), F(0))
-        row.pid = position_id(row) if row.kind in ('buy', 'sell', 'dividend', 'split-close', 'split-open') else None
+        row.pid = company_of(row, table) if row.kind in ('buy', 'sell', 'dividend') or row.kind in SPLIT_KINDS else None
         row.result_base = None
         if row.result is not None:
             ok = row.in_base if row.result_currency == '' else row.result_currency == base
@@ -294,84 +927,9 @@ def calculate(rows, forced_base=None):
                     row.tax_base = None
         row.adjusted = row.shares or F(0)
 
-    order = sorted(range(len(rows)), key=lambda i: (millis(rows[i].when) if rows[i].when else -math.inf, i))
+    order = sorted(range(len(rows)), key=lambda i: (rows[i].ms, i))
 
-    # ---- explicit split rows -------------------------------------------------
-    explicit = defaultdict(list)
-    pending = defaultdict(list)
-    for i in order:
-        row = rows[i]
-        if row.pid is None or row.when is None:
-            continue
-        if row.kind == 'split-close':
-            pending[row.pid].append(row)
-        elif row.kind == 'split-open' and pending[row.pid]:
-            close = pending[row.pid].pop(0)
-            if close.shares and close.shares > 0 and row.shares and row.shares > 0:
-                factor = row.shares / close.shares
-                day = row.when.strftime('%Y-%m-%d')
-                if factor != 1 and not any(d == day and f == factor for _, d, f in explicit[row.pid]):
-                    explicit[row.pid].append((millis(row.when), day, factor))
-
-    # ---- listings ------------------------------------------------------------
-    listings = OrderedDict()
-    for i in order:
-        row = rows[i]
-        if row.kind not in ('buy', 'sell') or row.pid is None or not row.shares or row.shares <= 0:
-            continue
-        key = (row.pid, row.price_currency)
-        total = abs(row.amount)
-        listings.setdefault(key, []).append(dict(
-            index=i, buy=row.kind == 'buy', shares=row.shares, price=row.price or F(0),
-            amount=total - row.fee_total if row.kind == 'buy' else total + row.fee_total,
-            result=None if row.kind == 'buy' else row.result_base,
-            day=row.when.strftime('%Y-%m-%d') if row.when else '',
-            ms=millis(row.when) if row.when else -math.inf, in_base=row.in_base))
-
-    listing_out = defaultdict(list)
-    for (pid, _currency), trades in listings.items():
-        exported, exported_day = {}, {}
-        for ms, day, factor in explicit.get(pid, []):
-            position = next((n for n, t in enumerate(trades) if t['ms'] >= ms), len(trades))
-            if position == 0:
-                continue
-            exported[position] = exported.get(position, F(1)) * factor
-            exported_day[position] = day
-        other_currency = any(not t['in_base'] for t in trades)
-        splits = dict(exported)
-        outcome = replay(trades, splits)
-        if not other_currency:
-            trial, attempt = dict(splits), outcome
-            for _ in range(MAX_INFERRED):
-                if attempt['bad'] == 0:
-                    break
-                found = infer_split(trades, trial, attempt)
-                if not found:
-                    break
-                trial[found[0]] = found[1]
-                attempt = replay(trades, trial)
-            if attempt['bad'] == 0 and len(trial) > len(splits):
-                splits, outcome = trial, attempt
-        reason = None
-        if other_currency:
-            reason = 'currency'
-        elif outcome['shortfalls']:
-            reason = 'shortfall'
-        elif outcome['mismatches']:
-            reason = 'mismatch'
-        after = [F(1)] * len(trades)
-        running = splits.get(len(trades), F(1))
-        for n in range(len(trades) - 1, -1, -1):
-            after[n] = running
-            running *= splits.get(n, F(1))
-        for n, t in enumerate(trades):
-            rows[t['index']].adjusted = t['shares'] * after[n]
-        listing_out[pid].append(dict(
-            shares=outcome['shares'], cost=None if reason else outcome['cost'], reason=reason,
-            splits=[dict(dayKey=exported_day.get(p) or (trades[p]['day'] if p < len(trades) else ''),
-                         ratio=ratio_label(f), source='export' if p in exported else 'inferred')
-                    for p, f in sorted(splits.items())],
-            missing=sum((s * after[n] for n, s in outcome['shortfalls']), F(0))))
+    ledger, unusable_split_rows, suspected = build_ledger(rows, table, decisions)
 
     # ---- positions -----------------------------------------------------------
     positions = OrderedDict()
@@ -381,15 +939,15 @@ def calculate(rows, forced_base=None):
             continue
         p = positions.setdefault(row.pid, dict(
             tickers={}, name='', buyVolume=F(0), buyShares=F(0), buyCount=0, sellVolume=F(0), sellShares=F(0),
-            sellCount=0, realizedResult=F(0), dividendsNet=F(0), dividendCount=0, start='', end=''))
+            sellCount=0, realizedResult=F(0), dividendsNet=F(0), dividendCount=0, start='', end='',
+            held=F(0), balances=[], dividends=[]))
         if row.ticker:
             p['tickers'][row.ticker] = rank
         if row.name:
             p['name'] = row.name
         if row.when:
-            day = row.when.strftime('%Y-%m-%d')
-            p['start'] = day if not p['start'] or day < p['start'] else p['start']
-            p['end'] = day if not p['end'] or day > p['end'] else p['end']
+            p['start'] = row.day if not p['start'] or row.day < p['start'] else p['start']
+            p['end'] = row.day if not p['end'] or row.day > p['end'] else p['end']
         if row.kind == 'buy':
             p['buyCount'] += 1
             p['buyVolume'] += abs(row.amount)
@@ -399,49 +957,75 @@ def calculate(rows, forced_base=None):
             p['sellVolume'] += abs(row.amount)
             p['sellShares'] += row.adjusted
             p['realizedResult'] += row.result_base or F(0)
-        elif row.in_base:
-            p['dividendCount'] += 1
-            p['dividendsNet'] += row.amount
+        else:
+            if row.in_base:
+                p['dividendCount'] += 1
+                p['dividendsNet'] += row.amount
+            # What the dividend was paid on is a fact about the holding, whatever currency it was paid in.
+            if row.when and row.shares and row.shares > 0:
+                p['dividends'].append((row.ms, row.day, row.shares))
+        if row.kind != 'dividend' and row.when:
+            p['held'] += row.adjusted if row.kind == 'buy' else -row.adjusted
+            p['balances'].append((row.ms, p['held']))
 
-    priority = ['shortfall', 'mismatch', 'currency', 'untraded']
     out_positions = {}
-    inferred_notes = []
+    applied_splits = []
     for pid, p in positions.items():
-        own = listing_out.get(pid, [])
+        own = ledger.get(pid, [])
         reasons = {l['reason'] for l in own if l['reason']}
         if not own:
-            reasons.add('untraded')
-        reason = next((r for r in priority if r in reasons), None)
-        splits = []
-        for l in own:
-            for s in l['splits']:
-                if not any(o['dayKey'] == s['dayKey'] and o['ratio'] == s['ratio'] for o in splits):
-                    splits.append(s)
-        splits.sort(key=lambda s: s['dayKey'])
+            reasons.add('untraded')  # dividends, but none of the trades that bought the shares
+        splits = company_splits(own)
+        # Only where the trades alone raise no doubt: the balances of a partial ledger mean nothing.
+        uncovered = uncovered_dividend_shares(p['balances'], p['dividends'], splits) if not reasons else F(0)
+        if uncovered > 0:
+            reasons.add('dividend')
+        reason = next((r for r in REASON_PRIORITY if r in reasons), None)
         shares = sum((l['shares'] for l in own), F(0))
         quality = 'partial' if reason else ('split-adjusted' if splits else 'verified')
         tickers = sorted(p['tickers'], key=lambda t: -p['tickers'][t])
         ticker = tickers[0] if tickers else pid
+        held = shares > SHARE_EPSILON
+        cost = None if quality == 'partial' else sum((l['cost'] for l in own), F(0))
         out_positions[pid] = dict(
             ticker=ticker, tickers=sorted(tickers), name=p['name'] or ticker, shares=shares,
-            status='holding' if shares > SHARE_EPSILON else 'closed',
-            costBasis=None if quality == 'partial' else sum((l['cost'] for l in own), F(0)),
+            # No shares counted and a history known to be incomplete: the file cannot say whether any are held.
+            status='holding' if held else ('unknown' if quality == 'partial' else 'closed'),
+            costBasis=cost,
+            costPerShare=cost / shares if held and cost is not None else None,
+            averageBuyPrice=p['buyVolume'] / p['buyShares'] if p['buyShares'] > 0 else None,
+            averageSellPrice=p['sellVolume'] / p['sellShares'] if p['sellShares'] > 0 else None,
             buyVolume=p['buyVolume'], buyShares=p['buyShares'], buyCount=p['buyCount'],
             sellVolume=p['sellVolume'], sellShares=p['sellShares'], sellCount=p['sellCount'],
             netCashFlow=p['buyVolume'] - p['sellVolume'], netShareFlow=p['buyShares'] - p['sellShares'],
             realizedResult=p['realizedResult'], dividendsNet=p['dividendsNet'], dividendCount=p['dividendCount'],
-            quality=quality, partialReason=reason, splits=splits,
-            missingShares=sum((l['missing'] for l in own), F(0)),
+            quality=quality, partialReason=reason,
+            # The earliest price jump among the listings, when that is what leaves the count unconfirmed.
+            priceJump=min((l['jump'] for l in own if l['jump']), key=lambda j: j['dayKey'], default=None)
+            if reason == 'jump' else None,
+            splits=[dict(dayKey=s['dayKey'], afterDay=s['afterDay'], ratio=s['ratio'], source=s['source'])
+                    for s in splits],
+            missingShares=sum((l['missing'] for l in own), F(0)) + uncovered,
+            sellsChecked=sum(l['checked'] for l in own), sellsMatched=sum(l['matched'] for l in own),
             dateRange=dict(start=p['start'], end=p['end']))
         for s in splits:
-            if s['source'] == 'inferred':
-                inferred_notes.append('%s %s %s' % (pid, s['dayKey'], s['ratio']))
+            applied_splits.append('%s %s %s %s %s' % (pid, s['afterDay'] or '', s['dayKey'], s['ratio'], s['source']))
+
+    # Suspected splits, oldest first; the nearest ratio is the one suggested.
+    def ticker_of(pid):
+        return out_positions[pid]['ticker'] if pid in out_positions else pid
+
+    suspected_splits_out = [
+        dict(id=s['id'], positionId=s['positionId'], currency=s['currency'], afterDay=s['afterDay'],
+             dayKey=s['dayKey'], priceBefore=s['priceBefore'], priceAfter=s['priceAfter'], times=s['times'],
+             suggested=ratio_label(s['factors'][0]), candidates=[ratio_label(f) for f in s['factors']])
+        for s in sorted(suspected, key=lambda s: (s['dayKey'], ticker_of(s['positionId']), s['id']))]
 
     # ---- overview ------------------------------------------------------------
     fee_lines = {}
     overview = dict(baseCurrency=base, buyVolume=F(0), sellVolume=F(0), realizedPnL=F(0), dividendsNet=F(0),
                     deposits=dict(total=F(0), count=0), withdrawals=dict(total=F(0), count=0),
-                    interest=dict(total=F(0), count=0))
+                    interest=dict(total=F(0), count=0), resultAdjustments=dict(total=F(0), count=0))
     for row in rows:
         if not row.in_base:
             continue
@@ -464,22 +1048,39 @@ def calculate(rows, forced_base=None):
         elif row.kind == 'interest':
             overview['interest']['total'] += row.amount
             overview['interest']['count'] += 1
+        elif row.kind == 'adjustment':
+            # A correction to realised profit, booked as cash and naming no stock.
+            overview['resultAdjustments']['total'] += row.amount
+            overview['resultAdjustments']['count'] += 1
+            overview['realizedPnL'] += row.amount
     overview['netInvested'] = overview['buyVolume'] - overview['sellVolume']
     overview['fees'] = dict(total=sum(fee_lines.values(), F(0)), lines=fee_lines)
-    traded = [p for p in out_positions.values() if p['buyCount'] + p['sellCount'] > 0]
-    overview['holdingsCount'] = sum(1 for p in traded if p['status'] == 'holding')
-    overview['closedCount'] = sum(1 for p in traded if p['status'] == 'closed')
+    holdings = [p for p in out_positions.values() if p['status'] == 'holding']
+    closed = [p for p in out_positions.values() if p['status'] == 'closed']
+    overview['holdingsCount'] = len(holdings)
+    overview['closedCount'] = len(closed)
+    overview['incompleteCount'] = len(out_positions) - len(holdings) - len(closed)
+    overview['holdingsCostBasis'] = sum((p['costBasis'] for p in holdings if p['costBasis'] is not None), F(0))
+    overview['holdingsWithoutCostBasis'] = sum(1 for p in holdings if p['costBasis'] is None)
+    overview['closedResult'] = sum((p['realizedResult'] for p in closed), F(0))
 
     # ---- trading activity ----------------------------------------------------
     trades = [rows[i] for i in order if rows[i].kind in ('buy', 'sell') and rows[i].when]
+    # The rows a period's totals are drawn from: its trades, and the result adjustments booked in it.
+    activity = [r for r in rows if r.when and (r.kind in ('buy', 'sell') or (r.kind == 'adjustment' and r.in_base))]
 
     def trading(subset):
         m = dict(totalTransactions=0, buyCount=0, sellCount=0, totalBuyVolume=F(0), totalSellVolume=F(0),
-                 realizedPnL=F(0), sellsWithResult=0, profitableTrades=0, losingTrades=0, breakEvenTrades=0,
-                 baseCurrency=base)
+                 realizedPnL=F(0), resultAdjustments=F(0), sellsWithResult=0, profitableTrades=0, losingTrades=0,
+                 breakEvenTrades=0, baseCurrency=base)
         per_position = Counter()
         valued_buys = valued_sells = 0
         for row in subset:
+            if row.kind == 'adjustment':
+                # Profit, but no trade: it is in no count, share or average.
+                m['resultAdjustments'] += row.amount
+                m['realizedPnL'] += row.amount
+                continue
             if row.kind == 'buy':
                 m['buyCount'] += 1
                 m['totalBuyVolume'] += abs(row.amount)
@@ -502,6 +1103,8 @@ def calculate(rows, forced_base=None):
 
         m['totalTransactions'] = m['buyCount'] + m['sellCount']
         m['netCashFlow'] = m['totalBuyVolume'] - m['totalSellVolume']
+        m['buyShare'] = per(F(m['buyCount'] * 100), m['totalTransactions'])
+        m['sellShare'] = per(F(m['sellCount'] * 100), m['totalTransactions'])
         m['winRate'] = per(F(m['profitableTrades'] * 100), m['sellsWithResult'])
         m['averageTransactionSize'] = per(m['totalBuyVolume'] + m['totalSellVolume'], valued_buys + valued_sells)
         m['averageBuySize'] = per(m['totalBuyVolume'], valued_buys)
@@ -516,7 +1119,7 @@ def calculate(rows, forced_base=None):
     def js_weekday(when):
         return (when.weekday() + 1) % 7
 
-    weekdays = [dict(name=n, count=0, buys=0, sells=0, volume=F(0)) for n in WEEKDAYS]
+    weekdays = [dict(name=n, count=0, buys=0, sells=0, volume=F(0), share=F(0)) for n in WEEKDAYS]
     months = {}
     for row in trades:
         d = weekdays[js_weekday(row.when)]
@@ -524,25 +1127,27 @@ def calculate(rows, forced_base=None):
         d['buys' if row.kind == 'buy' else 'sells'] += 1
         d['volume'] += abs(row.amount)
         key = row.when.strftime('%Y-%m')
-        month = months.setdefault(key, dict(monthKey=key, buys=F(0), sells=F(0)))
+        month = months.setdefault(key, dict(monthKey=key, buys=F(0), sells=F(0), total=F(0)))
         month['buys' if row.kind == 'buy' else 'sells'] += abs(row.amount)
+        month['total'] += abs(row.amount)
+    for d in weekdays:
+        d['share'] = F(d['count'] * 100, len(trades)) if trades else F(0)
     month_list = []
     if months:
         first, last = min(months), max(months)
         y, m = int(first[:4]), int(first[5:])
         while '%04d-%02d' % (y, m) <= last:
             key = '%04d-%02d' % (y, m)
-            month_list.append(months.get(key, dict(monthKey=key, buys=F(0), sells=F(0))))
+            month_list.append(months.get(key, dict(monthKey=key, buys=F(0), sells=F(0), total=F(0))))
             y, m = (y + 1, 1) if m == 12 else (y, m + 1)
 
     stats = None
     if trades:
-        day_counts = Counter(r.when.strftime('%Y-%m-%d') for r in trades)
+        day_counts = Counter(r.day for r in trades)
         days = sorted(day_counts)
         best_len, best_start, best_end, run_len, run_start = 1, days[0], days[0], 1, days[0]
         for previous, current in zip(days, days[1:]):
-            gap = (datetime.strptime(current, '%Y-%m-%d') - datetime.strptime(previous, '%Y-%m-%d')).days
-            if gap == 1:
+            if days_between(previous, current) == 1:
                 run_len += 1
             else:
                 run_len, run_start = 1, current
@@ -564,6 +1169,10 @@ def calculate(rows, forced_base=None):
 
     # ---- dividends -----------------------------------------------------------
     payments = [rows[i] for i in order if rows[i].kind == 'dividend' and rows[i].in_base]
+    total_tax = sum((r.tax_base or F(0) for r in payments), F(0))
+    total_net = sum((r.amount for r in payments), F(0))
+    total_gross = total_net + total_tax
+    unconverted = sum(1 for r in payments if r.tax_base is None)
     by_stock = OrderedDict()
     for row in payments:
         pid = row.pid or 'unknown'
@@ -573,9 +1182,12 @@ def calculate(rows, forced_base=None):
         s['tax'] += tax
         s['net'] += row.amount
         s['paymentCount'] += 1
-        s['lastDay'] = row.when.strftime('%Y-%m-%d') if row.when else ''
+        s['lastDay'] = row.day
         if row.price and row.price > 0:
             s['lastPerShare'] = dict(amount=row.price, currency=row.price_currency)
+    for s in by_stock.values():
+        s['averagePayment'] = s['net'] / s['paymentCount']
+        s['shareOfTotal'] = s['net'] * 100 / total_net if total_net > 0 else F(0)
 
     def periods(key_of):
         totals = OrderedDict()
@@ -593,6 +1205,16 @@ def calculate(rows, forced_base=None):
             entry['cumulative'] = running
         return ordered
 
+    def median(entries):
+        """The middle amount of the periods that had a payment; the mean of the middle two when even."""
+        amounts = sorted(entry['amount'] for entry in entries)
+        if not amounts:
+            return F(0)
+        half = len(amounts) // 2
+        return amounts[half] if len(amounts) % 2 else (amounts[half - 1] + amounts[half]) / 2
+
+    monthly = periods(lambda w: w.strftime('%Y-%m'))
+    quarterly = periods(lambda w: '%04d-Q%d' % (w.year, (w.month - 1) // 3 + 1))
     yearly = periods(lambda w: '%04d' % w.year)
     by_year = []
     year_totals = {entry['key']: entry['amount'] for entry in yearly}
@@ -600,9 +1222,6 @@ def calculate(rows, forced_base=None):
         previous = year_totals.get('%04d' % (int(entry['key']) - 1), F(0))
         by_year.append(dict(year=entry['key'], total=entry['amount'], paymentCount=entry['paymentCount'],
                             growth=(entry['amount'] - previous) * 100 / previous if previous > 0 else None))
-    total_tax = sum((r.tax_base or F(0) for r in payments), F(0))
-    total_net = sum((r.amount for r in payments), F(0))
-    unconverted = sum(1 for r in payments if r.tax_base is None)
 
     # ---- data quality --------------------------------------------------------
     excluded, ignored, excluded_fees = Counter(), Counter(), 0
@@ -615,6 +1234,31 @@ def calculate(rows, forced_base=None):
             elif any(c not in ('', base) for _, _, c in row.fees):
                 excluded_fees += 1
 
+    # Cash: what every row adds to or takes from the account, in time order. Rows of the same
+    # second are one step, because a file may list a purchase ahead of the deposit that paid for it.
+    # Rows the dashboard leaves out may have moved cash too, so with any of them the check is off.
+    cash_checked = not excluded and not ignored
+    cash_shortfall = None
+    if cash_checked:
+        steps = {}
+        for row in rows:
+            if not row.when or not row.in_base or row.kind not in MONEY_KINDS:
+                continue
+            if row.kind in ('buy', 'withdrawal'):
+                change = -abs(row.amount)
+            elif row.kind in ('sell', 'deposit'):
+                change = abs(row.amount)
+            else:
+                change = row.amount  # dividends, interest and adjustments can be negative
+            steps[row.ms] = steps.get(row.ms, F(0)) + change
+        balance = F(0)
+        for ms in sorted(steps):
+            balance += steps[ms]
+            if balance < -CASH_TOLERANCE and (cash_shortfall is None or -balance > cash_shortfall['amount']):
+                at = datetime.fromtimestamp(ms / 1000, timezone.utc)
+                cash_shortfall = dict(dayKey=at.strftime('%Y-%m-%d'), amount=-balance)
+    missing_history = sum(1 for p in out_positions.values() if p['partialReason'] in MISSING_HISTORY)
+
     dated = [r.when for r in rows if r.when]
     return dict(
         baseCurrency=base,
@@ -623,18 +1267,25 @@ def calculate(rows, forced_base=None):
                        end=max(dated).strftime('%Y-%m-%d') if dated else ''),
         overview=overview,
         positions=out_positions,
-        trading=dict(all=trading(trades),
-                     byYear={str(y): trading([r for r in trades if r.when.year == y]) for y in years},
+        trading=dict(all=trading(activity),
+                     byYear={str(y): trading([r for r in activity if r.when.year == y]) for y in years},
                      weekdays=weekdays, months=month_list),
         stats=stats,
-        dividends=dict(totalGross=total_net + total_tax, totalTax=total_tax, totalNet=total_net,
-                       paymentCount=len(payments), unconvertedTaxRows=unconverted, byStock=by_stock,
-                       byMonth=periods(lambda w: w.strftime('%Y-%m')),
-                       byQuarter=periods(lambda w: '%04d-Q%d' % (w.year, (w.month - 1) // 3 + 1)),
+        dividends=dict(totalGross=total_gross, totalTax=total_tax, totalNet=total_net,
+                       paymentCount=len(payments),
+                       averagePayment=total_net / len(payments) if payments else F(0),
+                       taxShare=total_tax * 100 / total_gross if total_gross > 0 else F(0),
+                       unconvertedTaxRows=unconverted, byStock=by_stock,
+                       byMonth=monthly, byQuarter=quarterly,
+                       medianMonth=median(monthly), medianQuarter=median(quarterly),
                        byYear=by_year),
         quality=dict(excludedCurrencies=dict(excluded), ignoredActions=dict(ignored),
-                     inferredSplits=sorted(inferred_notes), unconvertedTaxRows=unconverted,
-                     excludedFeeRows=excluded_fees))
+                     appliedSplits=sorted(applied_splits), suspectedSplits=suspected_splits_out,
+                     unpairedSplitRows=unusable_split_rows,
+                     history=dict(incomplete=cash_shortfall is not None or missing_history > 0,
+                                  cashChecked=cash_checked, cashShortfall=cash_shortfall,
+                                  positionsMissingHistory=missing_history),
+                     unconvertedTaxRows=unconverted, excludedFeeRows=excluded_fees))
 
 
 def js_round(value):
@@ -656,10 +1307,17 @@ def plain(value):
 
 def main(argv):
     forced = None
+    decisions = None
     paths = []
-    for arg in argv:
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
         if arg.startswith('--base='):
             forced = arg.split('=', 1)[1].upper()
+        elif arg == '--decisions' and args:
+            decisions = read_decisions(args.pop(0))
+        elif arg.startswith('--decisions='):
+            decisions = read_decisions(arg.split('=', 1)[1])
         else:
             paths.append(arg)
     if not paths:
@@ -667,7 +1325,7 @@ def main(argv):
         return 2
     files = [read_file(path) for path in paths]
     rows = merge(files) if len(files) > 1 else files[0]
-    json.dump(plain(calculate(rows, forced)), sys.stdout)
+    json.dump(plain(calculate(rows, forced, decisions)), sys.stdout)
     return 0
 
 

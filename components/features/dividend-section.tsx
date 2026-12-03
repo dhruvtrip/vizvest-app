@@ -132,7 +132,7 @@ export function DividendSection({ positionId, className }: DividendSectionProps)
               sub={
                 summary.paymentCount === 1
                   ? 'One payment'
-                  : `Average ${formatCurrency(summary.totalNet / summary.paymentCount, baseCurrency)} net`
+                  : `Average ${formatCurrency(summary.averagePayment, baseCurrency)} net`
               }
             />
           </div>

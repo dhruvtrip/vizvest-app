@@ -14,7 +14,13 @@ export interface TradingMetrics {
   totalBuyVolume: number
   totalSellVolume: number
   netCashFlow: number
+  /** Result of the sells, plus any result adjustments among the rows. */
   realizedPnL: number
+  /** Result adjustments among the rows, counted in `realizedPnL`. */
+  resultAdjustments: number
+  /** Buys and sells as a share of all trades, 0 to 100. */
+  buyShare: number
+  sellShare: number
   /** Sells whose Result is stated in the base currency: the sells a win rate can be judged on. */
   sellsWithResult: number
   profitableTrades: number
@@ -41,6 +47,17 @@ export function datedTrades(transactions: NormalizedTransaction[]): NormalizedTr
   return transactions.filter((transaction) => isTrade(transaction) && transaction.when !== null)
 }
 
+/**
+ * The dated rows `calculateTradingMetrics` works from: trades, and the result
+ * adjustments that belong to the same period's realised profit.
+ */
+export function datedActivity(transactions: NormalizedTransaction[]): NormalizedTransaction[] {
+  return transactions.filter(
+    (transaction) =>
+      transaction.when !== null && (isTrade(transaction) || (transaction.kind === 'adjustment' && transaction.inBaseCurrency))
+  )
+}
+
 /** Years that have trades, most recent first. */
 export function tradingYears(transactions: NormalizedTransaction[]): number[] {
   const years = new Set<number>()
@@ -48,7 +65,7 @@ export function tradingYears(transactions: NormalizedTransaction[]): number[] {
   return [...years].sort((a, b) => b - a)
 }
 
-/** Totals for a set of trades (already filtered to the period wanted). */
+/** Totals for a set of rows from `datedActivity` (already filtered to the period wanted). */
 export function calculateTradingMetrics(
   transactions: NormalizedTransaction[],
   positions: Position[],
@@ -62,6 +79,9 @@ export function calculateTradingMetrics(
     totalSellVolume: 0,
     netCashFlow: 0,
     realizedPnL: 0,
+    resultAdjustments: 0,
+    buyShare: 0,
+    sellShare: 0,
     sellsWithResult: 0,
     profitableTrades: 0,
     losingTrades: 0,
@@ -78,6 +98,11 @@ export function calculateTradingMetrics(
   let valuedSells = 0
 
   for (const trade of transactions) {
+    if (trade.kind === 'adjustment' && trade.inBaseCurrency) {
+      metrics.resultAdjustments += trade.totalInBaseCurrency
+      metrics.realizedPnL += trade.totalInBaseCurrency
+      continue
+    }
     if (!isTrade(trade)) continue
     const volume = Math.abs(trade.totalInBaseCurrency)
     if (trade.kind === 'buy') {
@@ -103,6 +128,8 @@ export function calculateTradingMetrics(
   const ratio = (amount: number, count: number) => (count > 0 ? amount / count : 0)
   metrics.totalTransactions = metrics.buyCount + metrics.sellCount
   metrics.netCashFlow = metrics.totalBuyVolume - metrics.totalSellVolume
+  metrics.buyShare = ratio(metrics.buyCount, metrics.totalTransactions) * 100
+  metrics.sellShare = ratio(metrics.sellCount, metrics.totalTransactions) * 100
   metrics.winRate = ratio(metrics.profitableTrades, metrics.sellsWithResult) * 100
   metrics.averageTransactionSize = ratio(metrics.totalBuyVolume + metrics.totalSellVolume, valuedBuys + valuedSells)
   metrics.averageBuySize = ratio(metrics.totalBuyVolume, valuedBuys)
@@ -129,18 +156,23 @@ export interface WeekdayActivity {
   buys: number
   sells: number
   volume: number
+  /** This weekday's trades as a share of all trades counted, 0 to 100. */
+  share: number
 }
 
 /** Trades per weekday, Sunday first. */
 export function weekdayActivity(transactions: NormalizedTransaction[]): WeekdayActivity[] {
-  const days = WEEKDAY_NAMES.map((name, weekday) => ({ weekday, name, count: 0, buys: 0, sells: 0, volume: 0 }))
+  const days = WEEKDAY_NAMES.map((name, weekday) => ({ weekday, name, count: 0, buys: 0, sells: 0, volume: 0, share: 0 }))
+  let total = 0
   for (const trade of datedTrades(transactions)) {
     const day = days[trade.when!.weekday]
     day.count++
+    total++
     if (trade.kind === 'buy') day.buys++
     else day.sells++
     day.volume += Math.abs(trade.totalInBaseCurrency)
   }
+  for (const day of days) day.share = total > 0 ? (day.count / total) * 100 : 0
   return days
 }
 
@@ -149,6 +181,8 @@ export interface MonthlyVolume {
   monthKey: string
   buys: number
   sells: number
+  /** Buys plus sells. */
+  total: number
 }
 
 /** Buy and sell volume per calendar month from the first trade to the last, quiet months included. */
@@ -161,10 +195,11 @@ export function monthlyVolumes(transactions: NormalizedTransaction[]): MonthlyVo
     const serial = year * 12 + (month - 1)
     first = Math.min(first, serial)
     last = Math.max(last, serial)
-    const entry = byMonth.get(monthKey) ?? { monthKey, buys: 0, sells: 0 }
+    const entry = byMonth.get(monthKey) ?? { monthKey, buys: 0, sells: 0, total: 0 }
     const volume = Math.abs(trade.totalInBaseCurrency)
     if (trade.kind === 'buy') entry.buys += volume
     else entry.sells += volume
+    entry.total += volume
     byMonth.set(monthKey, entry)
   }
   if (!Number.isFinite(first)) return []
@@ -172,7 +207,7 @@ export function monthlyVolumes(transactions: NormalizedTransaction[]): MonthlyVo
   const months: MonthlyVolume[] = []
   for (let serial = first; serial <= last; serial++) {
     const monthKey = `${String(Math.floor(serial / 12)).padStart(4, '0')}-${String((serial % 12) + 1).padStart(2, '0')}`
-    months.push(byMonth.get(monthKey) ?? { monthKey, buys: 0, sells: 0 })
+    months.push(byMonth.get(monthKey) ?? { monthKey, buys: 0, sells: 0, total: 0 })
   }
   return months
 }

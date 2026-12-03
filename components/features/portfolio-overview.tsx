@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { formatCurrency, formatShares, formatSignedCurrency } from '@/lib/format'
 import { getPositionPartialExplanation, getSplitExplanation } from '@/lib/data-notes'
 import type { Position } from '@/lib/portfolio'
+import { calculateOverview } from '@/lib/portfolio/metrics/overview'
 import { useDashboardStore } from '@/stores/useDashboardStore'
 
 interface PortfolioOverviewProps {
@@ -46,11 +47,13 @@ function FigureRow({ label, value, className }: Figure) {
 function QualityBadge({ position }: { position: Position }) {
   if (position.quality === 'verified') return null
   const partial = position.quality === 'partial'
+  // A suspected split is the one kind of doubt the user can settle themselves.
+  const label = position.partialReason === 'jump' ? 'Needs confirmation' : partial ? 'Partial' : 'Split adjusted'
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span className={cn(badgeVariants({ variant: partial ? 'warning' : 'secondary' }), 'h-5 shrink-0 px-2 font-normal')}>
-          {partial ? 'Partial' : 'Split adjusted'}
+          {label}
         </span>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-xs">
@@ -66,19 +69,18 @@ function tileFigures(position: Position): Figure[] {
   if (position.buyCount + position.sellCount === 0) {
     return [{ label: 'Dividends', value: formatCurrency(position.dividendsNet, currency) }]
   }
-  if (position.status === 'closed') {
-    return [
-      {
-        label: 'Result',
-        value: formatSignedCurrency(position.realizedResult, currency),
-        className: position.realizedResult < 0 ? 'text-down' : 'text-up'
-      }
-    ]
+  const result: Figure = {
+    label: 'Result',
+    value: formatSignedCurrency(position.realizedResult, currency),
+    className: position.realizedResult < 0 ? 'text-down' : 'text-up'
   }
+  if (position.status === 'closed') return [result]
+  // Sales of shares the file never shows being bought: what is held now cannot be told.
+  if (position.status === 'unknown') return [{ label: 'Shares held', value: 'Unknown' }, result]
   if (position.costBasis === null) {
-    // Partial history: the file proves at least this many shares, and no cost for them.
+    // Part of the history is missing: the file's trades add up to this, which may not be what is held.
     return [
-      { label: 'Shares, at least', value: formatShares(position.shares) },
+      { label: 'Shares in this file', value: formatShares(position.shares) },
       { label: 'Cost basis', value: 'Unknown' }
     ]
   }
@@ -138,10 +140,22 @@ function ChartEmptyState({ icon: Icon, title, detail }: { icon: React.ElementTyp
 }
 
 /** Cost basis per current holding: the top five and everything else as "Other". */
-function AllocationChart({ holdings, baseCurrency }: { holdings: Position[]; baseCurrency: string }) {
+function AllocationChart({
+  holdings,
+  total,
+  unknownCount,
+  baseCurrency
+}: {
+  holdings: Position[]
+  /** Cost basis of the holdings that have one. */
+  total: number
+  /** Holdings left out because their cost basis is unknown. */
+  unknownCount: number
+  baseCurrency: string
+}) {
   const [activeId, setActiveId] = useState<string | null>(null)
 
-  const { segments, total, unknownCount } = useMemo(() => {
+  const segments = useMemo(() => {
     const items = holdings
       .filter((position) => position.costBasis !== null && position.costBasis > 0)
       .map((position) => ({ id: position.id, label: position.ticker, value: position.costBasis ?? 0 }))
@@ -152,9 +166,7 @@ function AllocationChart({ holdings, baseCurrency }: { holdings: Position[]; bas
       display: formatCurrency(item.value, baseCurrency),
       color: seriesAt(i)
     }))
-    const total = items.reduce((sum, item) => sum + item.value, 0)
-    const unknownCount = holdings.filter((position) => position.costBasis === null).length
-    return { segments, total, unknownCount }
+    return segments
   }, [holdings, baseCurrency])
 
   const footnote =
@@ -263,7 +275,7 @@ function EmptyState() {
   )
 }
 
-type PositionSource = 'holding' | 'sold' | 'dividend-only'
+type PositionSource = 'holding' | 'sold' | 'incomplete'
 
 /**
  * Allocation and realised profit charts, then the current holdings and the
@@ -276,22 +288,22 @@ export function PortfolioOverview({ className }: PortfolioOverviewProps) {
 
   const groups = useMemo(() => {
     const positions = portfolio?.positions ?? []
-    const traded = positions.filter((position) => position.buyCount + position.sellCount > 0)
     return {
-      holdings: traded.filter((position) => position.status === 'holding'),
-      closed: traded.filter((position) => position.status === 'closed'),
-      // Dividends for a stock whose trades are all outside the file: neither held nor closed, as far as it shows.
-      dividendOnly: positions.filter((position) => position.buyCount + position.sellCount === 0)
+      holdings: positions.filter((position) => position.status === 'holding'),
+      closed: positions.filter((position) => position.status === 'closed'),
+      // Sales or dividends for shares the file never shows being bought: neither held nor closed, as far as it shows.
+      incomplete: positions.filter((position) => position.status === 'unknown')
     }
   }, [portfolio])
+  const overview = useMemo(() => (portfolio ? calculateOverview(portfolio) : null), [portfolio])
 
-  if (!portfolio || portfolio.positions.length === 0) {
+  if (!portfolio || !overview || portfolio.positions.length === 0) {
     return <EmptyState />
   }
 
   const { baseCurrency } = portfolio
-  const { holdings, closed, dividendOnly } = groups
-  const closedResult = closed.reduce((sum, position) => sum + position.realizedResult, 0)
+  const { holdings, closed, incomplete } = groups
+  const { closedResult } = overview
   const visibleClosed = showAllClosed ? closed : closed.slice(0, CLOSED_PREVIEW)
 
   const open = (position: Position, source: PositionSource) => {
@@ -314,7 +326,12 @@ export function PortfolioOverview({ className }: PortfolioOverviewProps) {
       <div className={className}>
         <Region label="Where your money is" id="portfolio-allocation-heading">
           <div className={chartGrid}>
-            <AllocationChart holdings={holdings} baseCurrency={baseCurrency} />
+            <AllocationChart
+              holdings={holdings}
+              total={overview.holdingsCostBasis}
+              unknownCount={overview.holdingsWithoutCostBasis}
+              baseCurrency={baseCurrency}
+            />
             <RealisedChart positions={portfolio.positions} baseCurrency={baseCurrency} />
           </div>
         </Region>
@@ -360,17 +377,21 @@ export function PortfolioOverview({ className }: PortfolioOverviewProps) {
           </Region>
         )}
 
-        {dividendOnly.length > 0 && (
+        {incomplete.length > 0 && (
           <Region
-            label="Dividends without trades"
-            id="dividend-only-heading"
-            action={<span className="figure">{stocks(dividendOnly.length)}</span>}
+            label="Incomplete history"
+            id="incomplete-history-heading"
+            action={<span className="figure">{stocks(incomplete.length)}</span>}
           >
-            {tiles(dividendOnly, 'dividend-only', 'Stocks with dividends but no trades in this export')}
+            <p className="mb-3 max-w-2xl text-sm text-muted-foreground">
+              This export shows sales or dividends for these stocks, but not the purchases behind them. It cannot tell
+              whether you still hold any.
+            </p>
+            {tiles(incomplete, 'incomplete', 'Stocks whose purchases are missing from this export')}
           </Region>
         )}
 
-        {holdings.length === 0 && closed.length > 0 && (
+        {holdings.length === 0 && closed.length > 0 && incomplete.length === 0 && (
           <p className="mt-4 text-sm text-muted-foreground">
             No current holdings. Every position in this export has been sold.
           </p>

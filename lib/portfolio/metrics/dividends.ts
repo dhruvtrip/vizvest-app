@@ -35,6 +35,10 @@ export interface StockDividends {
   tax: number
   net: number
   paymentCount: number
+  /** Net income per payment. */
+  averagePayment: number
+  /** This stock's net income as a share of all net dividends, 0 to 100. Zero when the total is not positive. */
+  shareOfTotal: number
   /** Day of the most recent payment, `YYYY-MM-DD`. */
   lastDay: string
   /** Net per share of the most recent payment that states one. */
@@ -46,6 +50,10 @@ export interface DividendSummary {
   totalTax: number
   totalNet: number
   paymentCount: number
+  /** Net income per payment. Zero without payments. */
+  averagePayment: number
+  /** Withholding tax as a share of gross dividends, 0 to 100. Zero when gross is not positive. */
+  taxShare: number
   /** Oldest first. */
   payments: DividendPayment[]
   /** Largest net income first. */
@@ -127,6 +135,8 @@ export function summarizeDividends(
         tax: 0,
         net: 0,
         paymentCount: 0,
+        averagePayment: 0,
+        shareOfTotal: 0,
         lastDay: '',
         lastPerShare: null
       }
@@ -144,12 +154,21 @@ export function summarizeDividends(
 
   const sum = (pick: (payment: DividendPayment) => number) =>
     payments.reduce((total, payment) => total + pick(payment), 0)
+  const totalGross = sum((payment) => payment.gross)
+  const totalTax = sum((payment) => payment.tax)
+  const totalNet = sum((payment) => payment.net)
+  for (const stock of stocks.values()) {
+    stock.averagePayment = stock.net / stock.paymentCount
+    stock.shareOfTotal = totalNet > 0 ? (stock.net / totalNet) * 100 : 0
+  }
 
   return {
-    totalGross: sum((payment) => payment.gross),
-    totalTax: sum((payment) => payment.tax),
-    totalNet: sum((payment) => payment.net),
+    totalGross,
+    totalTax,
+    totalNet,
     paymentCount: payments.length,
+    averagePayment: payments.length > 0 ? totalNet / payments.length : 0,
+    taxShare: totalGross > 0 ? (totalTax / totalGross) * 100 : 0,
     payments,
     byStock: [...stocks.values()].sort((a, b) => b.net - a.net || compareText(a.ticker, b.ticker)),
     unconvertedTaxRows
@@ -181,6 +200,14 @@ export function dividendsByPeriod(payments: DividendPayment[], period: DividendP
     entry.cumulative = running
   }
   return ordered
+}
+
+/** The median amount of the periods given: periods that had a payment. Zero without any. */
+export function medianPeriodAmount(periods: DividendPeriodTotal[]): number {
+  if (periods.length === 0) return 0
+  const sorted = periods.map((period) => period.amount).sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
 }
 
 /**

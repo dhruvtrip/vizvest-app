@@ -1,5 +1,6 @@
 import type { FeeEntry, NormalizedTransaction, Trading212Transaction } from '@/types/trading212'
 import { classifyAction } from '@/lib/transaction-utils'
+import { knownSecurityForIsin } from './known-splits'
 import { parseTimestamp } from './time'
 
 export const DEFAULT_BASE_CURRENCY = 'USD'
@@ -77,9 +78,15 @@ export function withholdingTaxInBase(transaction: Trading212Transaction, baseCur
   return Math.abs(tax) * (transaction.Total / inShareCurrency)
 }
 
+/**
+ * The company a row belongs to: its ISIN, or `ticker:<TICKER>` without one.
+ * An ISIN can change (after a consolidation, say) and exports show the one in
+ * force on the day they were made, so two files can name the same share
+ * differently. ISINs the split table knows as one security map to its current one.
+ */
 function positionIdOf(transaction: Trading212Transaction): string | null {
   const isin = typeof transaction.ISIN === 'string' ? transaction.ISIN.trim() : ''
-  if (isin) return isin
+  if (isin) return knownSecurityForIsin(isin)?.isins[0] ?? isin
   const ticker = typeof transaction.Ticker === 'string' ? transaction.Ticker.trim() : ''
   return ticker ? `ticker:${ticker}` : null
 }

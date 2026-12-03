@@ -81,7 +81,10 @@ export interface NormalizedTransaction extends Trading212Transaction {
 
 /** Which positions have history missing from the uploaded files. */
 export interface PartialDataWarning {
+  /** True when the file proves it does not hold the whole history: of the account, or of some positions. */
   isPartialData: boolean
+  /** True when the file spends more cash than it shows coming in, so it starts after the account did. */
+  startsLate: boolean
   /** Ids of the affected positions (see `Position.id`). */
   affectedPositionIds: string[]
   /** Display tickers of the affected positions, in the same order. */

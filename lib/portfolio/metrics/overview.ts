@@ -21,8 +21,13 @@ export interface OverviewMetrics {
   /** Everything received from sells, after fees. */
   sellVolume: number
   netInvested: number
-  /** Sum of the Result column: profit on sells, before fees. */
+  /**
+   * Profit on sells, before fees: the Result column of every sell, plus the
+   * result adjustments Trading 212 booked afterwards.
+   */
   realizedPnL: number
+  /** Result adjustment rows, counted in `realizedPnL`. They name no stock, so no position shows them. */
+  resultAdjustments: CashLine
   /** Net dividends received. Negative adjustments reduce it. */
   dividendsNet: number
   fees: { total: number; lines: FeeLine[] }
@@ -31,6 +36,14 @@ export interface OverviewMetrics {
   interest: CashLine
   holdingsCount: number
   closedCount: number
+  /** Positions the file cannot place as held or closed (`Position.status` `unknown`). */
+  incompleteCount: number
+  /** Cost basis of the holdings that have one. */
+  holdingsCostBasis: number
+  /** Holdings whose cost basis is unknown, and so missing from `holdingsCostBasis`. */
+  holdingsWithoutCostBasis: number
+  /** Realised result of the closed positions. */
+  closedResult: number
 }
 
 /** Every fee and transaction-tax column in the base currency, largest first. */
@@ -63,8 +76,13 @@ export function calculateOverview(portfolio: Portfolio): OverviewMetrics {
     deposits: { total: 0, count: 0 },
     withdrawals: { total: 0, count: 0 },
     interest: { total: 0, count: 0 },
+    resultAdjustments: { total: 0, count: 0 },
     holdingsCount: 0,
-    closedCount: 0
+    closedCount: 0,
+    incompleteCount: 0,
+    holdingsCostBasis: 0,
+    holdingsWithoutCostBasis: 0,
+    closedResult: 0
   }
 
   for (const transaction of portfolio.transactions) {
@@ -93,14 +111,26 @@ export function calculateOverview(portfolio: Portfolio): OverviewMetrics {
         metrics.interest.total += total
         metrics.interest.count++
         break
+      case 'adjustment':
+        metrics.resultAdjustments.total += total
+        metrics.resultAdjustments.count++
+        metrics.realizedPnL += total
+        break
     }
   }
   metrics.netInvested = metrics.buyVolume - metrics.sellVolume
 
   for (const position of portfolio.positions) {
-    if (position.buyCount + position.sellCount === 0) continue
-    if (position.status === 'holding') metrics.holdingsCount++
-    else metrics.closedCount++
+    if (position.status === 'holding') {
+      metrics.holdingsCount++
+      if (position.costBasis === null) metrics.holdingsWithoutCostBasis++
+      else metrics.holdingsCostBasis += position.costBasis
+    } else if (position.status === 'closed') {
+      metrics.closedCount++
+      metrics.closedResult += position.realizedResult
+    } else {
+      metrics.incompleteCount++
+    }
   }
   return metrics
 }

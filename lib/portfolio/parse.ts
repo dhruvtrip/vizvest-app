@@ -45,7 +45,8 @@ const MONEY_KINDS: ReadonlySet<TransactionKind> = new Set([
   'dividend',
   'deposit',
   'withdrawal',
-  'interest'
+  'interest',
+  'adjustment'
 ])
 
 const MAX_ERRORS_SHOWN = 10

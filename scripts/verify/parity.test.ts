@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mergeAndDedupe } from '@/lib/csv-merger'
+import { buildPortfolio, type SplitDecisions } from '@/lib/portfolio'
 import { parseTrading212Csv } from '@/lib/portfolio/parse'
 import { summarize } from './summary'
 
@@ -17,6 +18,11 @@ import { summarize } from './summary'
  *
  * `;` separates datasets. `,` joins files that are uploaded together and merged.
  * Without the variable the suite is skipped.
+ *
+ * Each dataset is compared as uploaded, and again with the user's possible
+ * answers about stock splits: every suspected split confirmed at the suggested
+ * ratio, every one rejected, and every split the export does not state
+ * switched off.
  */
 
 const TOLERANCE = 1e-6
@@ -69,13 +75,36 @@ describe.skipIf(datasets.length === 0)('engine matches the Python reference', ()
       })
       const rows = parsed.length > 1 ? mergeAndDedupe(parsed).merged : parsed[0].data
 
-      // JSON round trip, so both sides are plain data (undefined dropped, as in the reference's output).
-      const engine = JSON.parse(JSON.stringify(summarize(rows)))
-      const reference = JSON.parse(
-        execFileSync('python3', ['-I', REFERENCE, ...files], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
-      )
+      const compare = (label: string, decisions?: SplitDecisions) => {
+        // JSON round trip, so both sides are plain data (undefined dropped, as in the reference's output).
+        const engine = JSON.parse(JSON.stringify(summarize(rows, undefined, decisions)))
+        const options = decisions ? ['--decisions', JSON.stringify(decisions)] : []
+        const reference = JSON.parse(
+          execFileSync('python3', ['-I', '-B', REFERENCE, ...options, ...files], {
+            encoding: 'utf8',
+            maxBuffer: 256 * 1024 * 1024
+          })
+        )
+        expect(differences(engine, reference), label).toEqual([])
+      }
 
-      expect(differences(engine, reference)).toEqual([])
+      compare('as uploaded')
+
+      const { suspectedSplits, appliedSplits } = buildPortfolio(rows).quality
+      if (suspectedSplits.length > 0) {
+        compare('suspected splits confirmed', {
+          answers: suspectedSplits.map((split) => ({ id: split.id, factor: split.suggested.factor })),
+          switchedOff: []
+        })
+        compare('suspected splits rejected', {
+          answers: suspectedSplits.map((split) => ({ id: split.id, factor: null })),
+          switchedOff: []
+        })
+      }
+      const switchable = appliedSplits.flatMap(({ positionId, source, factor, afterDay, dayKey }) =>
+        source === 'known' || source === 'inferred' ? [{ positionId, source, factor, afterDay, dayKey }] : []
+      )
+      if (switchable.length > 0) compare('applied splits switched off', { answers: [], switchedOff: switchable })
     }
   )
 })

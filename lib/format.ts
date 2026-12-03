@@ -18,6 +18,10 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
 
 const twoDecimals = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const shareFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 4 })
+/** For balances too small for four decimals: Trading 212 quantities carry up to ten. */
+const smallShareFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 10 })
+const percentFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
+const wholeFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
 
 export function getCurrencySymbol(currency: string): string {
   return CURRENCY_SYMBOLS[currency.toUpperCase()] || currency
@@ -39,9 +43,31 @@ export function formatSignedCurrency(amount: number, currency: string): string {
   return amount >= 0.005 ? `+${formatted}` : formatted
 }
 
-/** Share quantity with up to four decimals. */
+/** Share quantity with up to four decimals. A smaller balance is written out, never shown as 0. */
 export function formatShares(shares: number): string {
-  return shareFormat.format(shares)
+  const rounded = shareFormat.format(shares)
+  return shares !== 0 && Number(rounded.replace(/,/g, '')) === 0 ? smallShareFormat.format(shares) : rounded
+}
+
+/** `12.5%`: a percentage with at most one decimal. */
+export function formatPercent(value: number): string {
+  return `${percentFormat.format(value)}%`
+}
+
+/** Whole number with thousands separators: `4,345`. */
+export function formatCount(value: number): string {
+  return wholeFormat.format(value)
+}
+
+/** Short money figure for chart axes: `€1.2K`, `€85`, `€8.7`. */
+export function formatCompactCurrency(amount: number, currency: string): string {
+  const abs = Math.abs(amount)
+  const formatted = new Intl.NumberFormat('en-US', {
+    notation: 'compact',
+    // One decimal where it carries information: single digits and the K, M range.
+    maximumFractionDigits: (abs > 0 && abs < 10) || abs >= 1000 ? 1 : 0
+  }).format(abs)
+  return `${amount < 0 ? '-' : ''}${getCurrencySymbol(currency)}${formatted}`
 }
 
 type DayStyle = 'medium' | 'short' | 'weekday'

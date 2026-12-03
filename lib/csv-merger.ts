@@ -1,4 +1,5 @@
 import type { Trading212Transaction } from '@/types/trading212'
+import { classifyAction } from '@/lib/transaction-utils'
 import { detectBaseCurrency } from '@/lib/portfolio/normalize'
 import { parseTimestamp } from '@/lib/portfolio/time'
 
@@ -28,17 +29,23 @@ export interface MergeResult {
  * Trading 212 gives most rows a unique `ID`. Rows without one (some dividend
  * rows, older exports) are identified by the fields that describe them. The
  * time is normalised first, because exports write the same instant as
- * `2024-09-08 01:01:57` or `2024-09-08 01:01:57+00:00`.
+ * `2024-09-08 01:01:57` or `2024-09-08 01:01:57+00:00`. Dividend rows are
+ * matched by kind, because the label of the same payment differs between
+ * exports (`Dividend (Ordinary)`, `Dividend (Dividend)`).
+ *
+ * The two rows of a stock split (`Stock split close` and `open`) may share an
+ * `ID`, so the action is part of their key.
  */
 export function dedupeKey(transaction: Trading212Transaction): string {
+  const kind = classifyAction(transaction.Action)
   const id = transaction.ID
   if (typeof id === 'string' && id.trim().length > 0) {
-    return `id:${id.trim()}`
+    return kind === 'split-close' || kind === 'split-open' ? `id:${id.trim()}|${kind}` : `id:${id.trim()}`
   }
 
   const parts = [
     parseTimestamp(transaction.Time)?.iso ?? transaction.Time ?? '',
-    transaction.Action ?? '',
+    kind === 'dividend' ? 'dividend' : (transaction.Action ?? ''),
     transaction.Ticker ?? '',
     transaction['No. of shares'] ?? '',
     transaction.Total ?? '',
