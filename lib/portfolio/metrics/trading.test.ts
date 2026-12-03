@@ -5,6 +5,7 @@ import {
   busiestDay,
   calculateTradingMetrics,
   computeTradingStats,
+  datedActivity,
   datedTrades,
   favoriteDay,
   longestStreak,
@@ -103,6 +104,9 @@ describe('calculateTradingMetrics', () => {
       totalSellVolume: 0,
       netCashFlow: 0,
       realizedPnL: 0,
+      resultAdjustments: 0,
+      buyShare: 0,
+      sellShare: 0,
       sellsWithResult: 0,
       profitableTrades: 0,
       losingTrades: 0,
@@ -164,6 +168,123 @@ describe('calculateTradingMetrics', () => {
     expect(metrics.netCashFlow).toBe(182.5)
     expect(metrics.realizedPnL).toBe(17.5)
     expect(metrics.averageTransactionSize).toBeCloseTo(254.375, 10)
+  })
+
+  it('states buys and sells as shares of all trades', () => {
+    const metrics = metricsOf([
+      ...buysOn('2025-03-03', '2025-03-04', '2025-03-05'),
+      sell('2025-03-06 09:00:00', 5, { Total: 105 })
+    ])
+    // 3 buys and 1 sell: 3 ÷ 4 and 1 ÷ 4.
+    expect(metrics.buyShare).toBe(75)
+    expect(metrics.sellShare).toBe(25)
+
+    const thirds = metricsOf([...buysOn('2025-03-03', '2025-03-04'), sell('2025-03-06 09:00:00', 5, { Total: 105 })])
+    expect(thirds.buyShare).toBeCloseTo(200 / 3, 10)
+    expect(thirds.sellShare).toBeCloseTo(100 / 3, 10)
+    expect(thirds.buyShare + thirds.sellShare).toBeCloseTo(100, 10)
+
+    const buysOnly = metricsOf(buysOn('2025-03-03'))
+    expect(buysOnly.buyShare).toBe(100)
+    expect(buysOnly.sellShare).toBe(0)
+  })
+
+  it('counts trades in another account currency in the shares, as it counts them as trades', () => {
+    const metrics = metricsOf([
+      buy('2025-03-03 09:00:00'),
+      sell('2025-03-08 09:00:00', 4, { Total: 999, 'Currency (Total)': 'EUR', 'Currency (Result)': 'EUR' })
+    ])
+    expect(metrics.totalTransactions).toBe(2)
+    expect(metrics.buyShare).toBe(50)
+    expect(metrics.sellShare).toBe(50)
+  })
+
+  describe('result adjustments', () => {
+    const adjustment = (time: string, total: number, overrides: Overrides = {}) =>
+      row('Result adjustment', time, {
+        'No. of shares': undefined,
+        'Price / share': undefined,
+        'Currency (Price / share)': undefined,
+        Total: total,
+        ...overrides
+      })
+    const rows = [
+      buy('2025-03-03 09:00:00', { 'No. of shares': 2, Total: 200 }),
+      sell('2025-03-05 09:00:00', 12.5, { Total: 112.5 }),
+      adjustment('2025-03-10 09:00:00', -2.5)
+    ]
+
+    it('adds them to realised profit and states them on their own', () => {
+      const { transactions, positions } = portfolioOf(rows)
+      const metrics = calculateTradingMetrics(datedActivity(transactions), positions, BASE)
+      expect(metrics.resultAdjustments).toBe(-2.5)
+      expect(metrics.realizedPnL).toBe(10) // 12.50 − 2.50
+    })
+
+    it('does not count them as trades, sales or volume', () => {
+      const { transactions, positions } = portfolioOf(rows)
+      const metrics = calculateTradingMetrics(datedActivity(transactions), positions, BASE)
+      expect(metrics).toMatchObject({
+        totalTransactions: 2,
+        buyCount: 1,
+        sellCount: 1,
+        buyShare: 50,
+        sellShare: 50,
+        totalBuyVolume: 200,
+        totalSellVolume: 112.5,
+        sellsWithResult: 1,
+        profitableTrades: 1,
+        losingTrades: 0,
+        winRate: 100,
+        averageTransactionSize: 156.25
+      })
+      expect(metrics.mostTradedStock).toMatchObject({ ticker: 'AAPL', count: 2 })
+    })
+
+    it('are in datedActivity and not in datedTrades', () => {
+      const transactions = normalize(rows)
+      expect(datedTrades(transactions).map((transaction) => transaction.Action)).toEqual(['Market buy', 'Market sell'])
+      expect(datedActivity(transactions).map((transaction) => transaction.Action)).toEqual([
+        'Market buy',
+        'Market sell',
+        'Result adjustment'
+      ])
+      // Left out of the activity figures, which count trades.
+      expect(weekdayActivity(transactions).reduce((sum, day) => sum + day.count, 0)).toBe(2)
+      expect(monthlyVolumes(transactions)).toEqual([{ monthKey: '2025-03', buys: 200, sells: 112.5, total: 312.5 }])
+      expect(busiestDay(transactions)?.count).toBe(1)
+    })
+
+    it('leaves out an adjustment in another account currency, and one without a date', () => {
+      const otherCurrency = adjustment('2025-03-11 09:00:00', -40, { 'Currency (Total)': 'EUR' })
+      const transactions = normalize([...rows, otherCurrency, adjustment('not-a-date', -7)])
+      const activity = datedActivity(transactions)
+      expect(activity.filter((transaction) => transaction.kind === 'adjustment')).toHaveLength(1)
+      const { positions } = portfolioOf(rows)
+      expect(calculateTradingMetrics(activity, positions, BASE).resultAdjustments).toBe(-2.5)
+      // Handed the rows unfiltered, the other-currency one is still left out of the money.
+      const unfiltered = calculateTradingMetrics(normalize([...rows, otherCurrency]), positions, BASE)
+      expect(unfiltered.resultAdjustments).toBe(-2.5)
+      expect(unfiltered.realizedPnL).toBe(10)
+    })
+
+    it('belongs to the year it is dated in', () => {
+      const { transactions, positions } = portfolioOf([
+        buy('2024-11-04 09:00:00', { 'No. of shares': 2, Total: 200 }),
+        sell('2024-12-02 09:00:00', 12.5, { Total: 112.5 }),
+        adjustment('2025-01-10 09:00:00', -2.5),
+        buy('2025-02-03 09:00:00')
+      ])
+      const activityOf = (year: number) => datedActivity(transactions).filter((entry) => entry.when?.year === year)
+      expect(calculateTradingMetrics(activityOf(2024), positions, BASE)).toMatchObject({ realizedPnL: 12.5, resultAdjustments: 0 })
+      expect(calculateTradingMetrics(activityOf(2025), positions, BASE)).toMatchObject({
+        realizedPnL: -2.5,
+        resultAdjustments: -2.5,
+        totalTransactions: 1,
+        sellCount: 0,
+        winRate: 0
+      })
+    })
   })
 
   it('has a win rate of 0 when nothing was sold', () => {
@@ -283,7 +404,7 @@ describe('weekdayActivity', () => {
       'Saturday'
     ])
     expect(days.map((day) => day.weekday)).toEqual([0, 1, 2, 3, 4, 5, 6])
-    expect(days.every((day) => day.count === 0 && day.volume === 0)).toBe(true)
+    expect(days.every((day) => day.count === 0 && day.volume === 0 && day.share === 0)).toBe(true)
   })
 
   it('splits each weekday into buys, sells and volume', () => {
@@ -293,8 +414,26 @@ describe('weekdayActivity', () => {
       sell('2025-03-11 09:00:00', 5, { Total: 105 }),
       buy('2025-03-05 09:00:00', { Total: 50 })
     ]))
-    expect(days[2]).toEqual({ weekday: 2, name: 'Tuesday', count: 2, buys: 1, sells: 1, volume: 405 })
-    expect(days[3]).toEqual({ weekday: 3, name: 'Wednesday', count: 1, buys: 1, sells: 0, volume: 50 })
+    // Two of the three trades fall on a Tuesday, one on a Wednesday.
+    expect(days[2]).toEqual({ weekday: 2, name: 'Tuesday', count: 2, buys: 1, sells: 1, volume: 405, share: expect.closeTo(200 / 3, 10) })
+    expect(days[3]).toEqual({ weekday: 3, name: 'Wednesday', count: 1, buys: 1, sells: 0, volume: 50, share: expect.closeTo(100 / 3, 10) })
+    expect(days[0].share).toBe(0)
+  })
+
+  it('gives each weekday its share of all trades, adding up to 100', () => {
+    // Monday 3 March 2025 once, Thursday 6 March three times.
+    const days = weekdayActivity(normalize([...buysOn('2025-03-03', '2025-03-06'), buy('2025-03-06 10:00:00'), buy('2025-03-06 11:00:00')]))
+    expect(days.map((day) => day.share)).toEqual([0, 25, 0, 0, 75, 0, 0])
+    expect(days.reduce((sum, day) => sum + day.share, 0)).toBe(100)
+  })
+
+  it('counts a trade in another account currency in the share, with no volume', () => {
+    const days = weekdayActivity(normalize([
+      buy('2025-03-04 09:00:00'),
+      buy('2025-03-05 09:00:00', { Total: 90, 'Currency (Total)': 'EUR' })
+    ]))
+    expect(days[2]).toMatchObject({ count: 1, volume: 100, share: 50 })
+    expect(days[3]).toMatchObject({ count: 1, volume: 0, share: 50 })
   })
 })
 
@@ -309,7 +448,7 @@ describe('monthlyVolumes', () => {
       buy('2025-03-20 09:00:00', { Total: 50 }),
       sell('2025-03-28 09:00:00', 4, { Total: 104 })
     ]))
-    expect(months).toEqual([{ monthKey: '2025-03', buys: 350, sells: 104 }])
+    expect(months).toEqual([{ monthKey: '2025-03', buys: 350, sells: 104, total: 454 }])
   })
 
   it('fills the quiet months between the first and the last trade', () => {
@@ -318,10 +457,10 @@ describe('monthlyVolumes', () => {
       sell('2025-02-10 09:00:00', 10, { Total: 110 })
     ]))
     expect(months).toEqual([
-      { monthKey: '2024-11', buys: 200, sells: 0 },
-      { monthKey: '2024-12', buys: 0, sells: 0 },
-      { monthKey: '2025-01', buys: 0, sells: 0 },
-      { monthKey: '2025-02', buys: 0, sells: 110 }
+      { monthKey: '2024-11', buys: 200, sells: 0, total: 200 },
+      { monthKey: '2024-12', buys: 0, sells: 0, total: 0 },
+      { monthKey: '2025-01', buys: 0, sells: 0, total: 0 },
+      { monthKey: '2025-02', buys: 0, sells: 110, total: 110 }
     ])
   })
 })
@@ -509,8 +648,8 @@ describe('UTC calendar days', () => {
 
   it('puts them in their own months and years', () => {
     expect(monthlyVolumes(transactions)).toEqual([
-      { monthKey: '2024-12', buys: 200, sells: 0 },
-      { monthKey: '2025-01', buys: 0, sells: 105 }
+      { monthKey: '2024-12', buys: 200, sells: 0, total: 200 },
+      { monthKey: '2025-01', buys: 0, sells: 105, total: 105 }
     ])
     expect(mostActiveMonth(transactions)).toEqual({ monthKey: '2024-12', count: 1 })
     expect(tradingYears(transactions)).toEqual([2025, 2024])

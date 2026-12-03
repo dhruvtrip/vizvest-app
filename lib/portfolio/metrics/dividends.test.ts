@@ -1,34 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { ACME, GLOBEX, buy, load, position, type Row } from '../__fixtures__/csv'
-import { dividendGrowth, dividendsByPeriod, quarterLabel, summarizeDividends } from './dividends'
-
-interface DividendOptions {
-  shares?: number
-  /** Net amount per share, in `currency`. */
-  perShare?: number
-  currency?: string
-  tax?: number
-  taxCurrency?: string
-  action?: string
-}
-
-/** A dividend row: `Total` is the net amount received in the account currency. */
-function dividend(time: string, security: typeof ACME, net: number, options: DividendOptions = {}): Row {
-  return {
-    Action: options.action ?? 'Dividend (Dividend)',
-    Time: time,
-    ISIN: security.isin,
-    Ticker: security.ticker,
-    Name: security.name,
-    'No. of shares': options.shares ?? 10,
-    'Price / share': options.perShare ?? net / (options.shares ?? 10),
-    'Currency (Price / share)': options.currency ?? 'EUR',
-    Total: net,
-    'Currency (Total)': 'EUR',
-    'Withholding tax': options.tax ?? '',
-    'Currency (Withholding tax)': options.tax === undefined ? '' : options.taxCurrency ?? 'EUR'
-  }
-}
+import { ACME, GLOBEX, buy, dividend, load, position, type Row } from '../__fixtures__/csv'
+import { dividendGrowth, dividendsByPeriod, medianPeriodAmount, quarterLabel, summarizeDividends } from './dividends'
 
 const summaryOf = (rows: Row[], positionId?: string) => {
   const portfolio = load(rows)
@@ -105,6 +77,74 @@ describe('summarizeDividends', () => {
   })
 })
 
+describe('dividend ratios', () => {
+  it('averages net income over the payments', () => {
+    const summary = summaryOf([
+      dividend('2024-03-01 09:00:00', ACME, 3),
+      dividend('2024-06-01 09:00:00', ACME, 4),
+      dividend('2024-04-01 09:00:00', GLOBEX, 20)
+    ])
+    expect(summary.averagePayment).toBe(9) // 27 ÷ 3
+    expect(summary.byStock.map((stock) => [stock.ticker, stock.averagePayment])).toEqual([
+      ['GLBX', 20],
+      ['ACME', 3.5] // 7 ÷ 2
+    ])
+  })
+
+  it('counts a negative adjustment as a payment in the average', () => {
+    const summary = summaryOf([
+      dividend('2024-03-01 09:00:00', ACME, 10),
+      dividend('2024-03-05 09:00:00', ACME, -2, { perShare: 0, action: 'Dividend (Ordinary)' })
+    ])
+    expect(summary.averagePayment).toBe(4) // 8 ÷ 2
+    expect(summary.byStock[0].averagePayment).toBe(4)
+  })
+
+  it('states withholding tax as a share of gross', () => {
+    // 8.50 net + 1.50 tax = 10 gross: 15%.
+    const one = summaryOf([dividend('2024-03-01 09:00:00', ACME, 8.5, { tax: 1.5 })])
+    expect(one.taxShare).toBeCloseTo(15, 10)
+
+    // 8.50 + 1.50 and 10 + 0: 1.50 of 20 gross.
+    const two = summaryOf([dividend('2024-03-01 09:00:00', ACME, 8.5, { tax: 1.5 }), dividend('2024-04-01 09:00:00', GLOBEX, 10)])
+    expect(two.taxShare).toBeCloseTo(7.5, 10)
+
+    expect(summaryOf([dividend('2024-03-01 09:00:00', ACME, 10)]).taxShare).toBe(0)
+  })
+
+  it('takes the tax share over tax it could convert only', () => {
+    // 7.65 net; 1.50 USD of tax is 1.35 at the payment's own 0.90: 1.35 of 9 gross.
+    const summary = summaryOf([
+      dividend('2024-03-01 09:00:00', ACME, 7.65, { perShare: 0.85, currency: 'USD', tax: 1.5, taxCurrency: 'USD' })
+    ])
+    expect(summary.taxShare).toBeCloseTo(15, 8)
+  })
+
+  it("states each stock's part of all net dividends", () => {
+    const summary = summaryOf([
+      dividend('2024-03-01 09:00:00', ACME, 3),
+      dividend('2024-06-01 09:00:00', ACME, 4),
+      dividend('2024-04-01 09:00:00', GLOBEX, 20)
+    ])
+    const [globex, acme] = summary.byStock
+    expect(globex.shareOfTotal).toBeCloseTo((20 / 27) * 100, 10) // 74.07
+    expect(acme.shareOfTotal).toBeCloseTo((7 / 27) * 100, 10) // 25.93
+    expect(globex.shareOfTotal + acme.shareOfTotal).toBeCloseTo(100, 10)
+  })
+
+  it('takes the share of the stocks shown, so one position alone is all of it', () => {
+    const rows = [dividend('2024-03-01 09:00:00', ACME, 3), dividend('2024-04-01 09:00:00', GLOBEX, 20)]
+    expect(summaryOf(rows, ACME.isin).byStock[0].shareOfTotal).toBe(100)
+  })
+
+  it('gives zeroes without payments, and no share when the total is not positive', () => {
+    expect(summarizeDividends([], [])).toMatchObject({ totalNet: 0, paymentCount: 0, averagePayment: 0, taxShare: 0, byStock: [] })
+    const reversed = summaryOf([dividend('2024-03-05 09:00:00', ACME, -2, { perShare: 0, action: 'Dividend (Ordinary)' })])
+    expect(reversed).toMatchObject({ totalNet: -2, averagePayment: -2, taxShare: 0 })
+    expect(reversed.byStock[0]).toMatchObject({ net: -2, averagePayment: -2, shareOfTotal: 0 })
+  })
+})
+
 describe('positions with dividends', () => {
   it('adds dividends to the position that paid them', () => {
     const portfolio = load([buy('2024-01-02 10:00:00', ACME, 10, 10), dividend('2024-03-01 09:00:00', ACME, 8.5, { tax: 1.5 })])
@@ -153,6 +193,51 @@ describe('dividendsByPeriod', () => {
       ['2024', 30]
     ])
     expect(quarterLabel('2024-Q2')).toBe('Q2 2024')
+  })
+
+  it('leaves a payment without a date out', () => {
+    const [dated] = summaryOf([dividend('2024-03-31 09:00:00', ACME, 4)]).payments
+    const undated = { ...dated, day: '', net: 5 }
+    expect(dividendsByPeriod([undated, dated], 'year')).toEqual([{ key: '2024', amount: 4, cumulative: 4, paymentCount: 1 }])
+  })
+})
+
+describe('medianPeriodAmount', () => {
+  const months = (...amounts: number[]) =>
+    dividendsByPeriod(
+      summaryOf(amounts.map((amount, index) => dividend(`2024-${String(index + 1).padStart(2, '0')}-10 09:00:00`, ACME, amount))).payments,
+      'month'
+    )
+
+  it('is the middle amount of an odd number of periods', () => {
+    expect(medianPeriodAmount(months(30, 1, 8))).toBe(8) // 1, 8, 30
+  })
+
+  it('is halfway between the two middle amounts of an even number', () => {
+    expect(medianPeriodAmount(months(30, 1, 8, 4))).toBe(6) // 1, 4, 8, 30
+    expect(medianPeriodAmount(months(2, 5))).toBe(3.5)
+  })
+
+  it('is the amount itself for one period, and zero for none', () => {
+    expect(medianPeriodAmount(months(12))).toBe(12)
+    expect(medianPeriodAmount([])).toBe(0)
+  })
+
+  it('takes the periods as totals, not the single payments', () => {
+    // January 1 + 9, February 4, March 6: the periods are 10, 4 and 6.
+    const { payments } = summaryOf([
+      dividend('2024-01-05 09:00:00', ACME, 1),
+      dividend('2024-01-20 09:00:00', GLOBEX, 9),
+      dividend('2024-02-05 09:00:00', ACME, 4),
+      dividend('2024-03-05 09:00:00', ACME, 6)
+    ])
+    expect(medianPeriodAmount(dividendsByPeriod(payments, 'month'))).toBe(6)
+  })
+
+  it('does not reorder the periods it is given', () => {
+    const periods = months(30, 1, 8)
+    medianPeriodAmount(periods)
+    expect(periods.map((period) => period.amount)).toEqual([30, 1, 8])
   })
 })
 

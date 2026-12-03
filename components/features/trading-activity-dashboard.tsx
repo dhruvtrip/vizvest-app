@@ -6,10 +6,19 @@ import posthog from 'posthog-js'
 import { AnimatedCurrency, AnimatedCount } from '@/components/ui/animated-number'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
-import { formatCurrency, formatDay, formatMonth, formatShares, formatSignedCurrency } from '@/lib/format'
+import {
+  formatCount,
+  formatCurrency,
+  formatDay,
+  formatMonth,
+  formatPercent,
+  formatShares,
+  formatSignedCurrency
+} from '@/lib/format'
 import { resultInBase, type Portfolio } from '@/lib/portfolio'
 import {
   calculateTradingMetrics,
+  datedActivity,
   datedTrades,
   monthlyVolumes,
   tradingYears,
@@ -40,8 +49,9 @@ const ITEMS_PER_PAGE = 50
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 const WEEKEND = new Set([0, 6])
 
-const shareOfTrades = (part: number, total: number) =>
-  total > 0 ? `${Math.round((part / total) * 100)}% of trades` : undefined
+/** `share` is a percentage from the engine; nothing is shown when there are no trades to take a share of. */
+const shareOfTrades = (share: number, total: number) =>
+  total > 0 ? `${formatPercent(share)} of trades` : undefined
 
 /** Tooltip for an amount in another account currency: shown as exported, counted in no figure. */
 const leftOutNote = (baseCurrency: string) => `Not in ${baseCurrency}, left out of totals`
@@ -202,6 +212,8 @@ export function TradingActivityDashboard({ className }: TradingActivityDashboard
 function TradingActivity({ portfolio, className }: { portfolio: Portfolio; className?: string }) {
   const { transactions, positions, baseCurrency } = portfolio
   const allTrades = useMemo(() => datedTrades(transactions), [transactions])
+  // Trades plus the result adjustments that belong to the same period's realised profit.
+  const allActivity = useMemo(() => datedActivity(transactions), [transactions])
   const availableYears = useMemo(() => tradingYears(transactions), [transactions])
 
   // Year filter: one segmented control, "All" or a single year. Every figure,
@@ -243,8 +255,13 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
   const showingText = `Showing ${startIndex + 1}–${Math.min(startIndex + ITEMS_PER_PAGE, sortedTrades.length)} of ${sortedTrades.length} transactions`
 
   const metrics = useMemo(
-    () => calculateTradingMetrics(filteredTrades, positions, baseCurrency),
-    [filteredTrades, positions, baseCurrency]
+    () =>
+      calculateTradingMetrics(
+        activeYear === null ? allActivity : allActivity.filter((row) => row.when?.year === activeYear),
+        positions,
+        baseCurrency
+      ),
+    [allActivity, activeYear, positions, baseCurrency]
   )
 
   const [selectedWeekday, setSelectedWeekday] = useState<string | null>(null)
@@ -257,16 +274,16 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
       id: day.name.toLowerCase(),
       label: day.name,
       value: day.count,
-      display: String(day.count),
-      note: shareOfTrades(day.count, metrics.totalTransactions)
+      display: formatCount(day.count),
+      note: shareOfTrades(day.share, day.count)
     }))
     const detail = new Map(shown.map((day) => [day.name.toLowerCase(), day]))
     return { rows, detail }
-  }, [filteredTrades, metrics.totalTransactions])
+  }, [filteredTrades])
 
   const monthlyFlow = useMemo(
     () =>
-      monthlyVolumes(filteredTrades).map(({ monthKey, buys, sells }) => ({
+      monthlyVolumes(filteredTrades).map(({ monthKey, buys, sells, total }) => ({
         id: monthKey,
         label: formatMonth(monthKey),
         values: { buys, sells },
@@ -274,7 +291,7 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
           buys: formatCurrency(buys, baseCurrency),
           sells: formatCurrency(sells, baseCurrency)
         },
-        totalDisplay: formatCurrency(buys + sells, baseCurrency)
+        totalDisplay: formatCurrency(total, baseCurrency)
       })),
     [filteredTrades, baseCurrency]
   )
@@ -332,12 +349,12 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
               <KpiTile
                 label="Buys"
                 value={<CountFigure value={metrics.buyCount} />}
-                sub={shareOfTrades(metrics.buyCount, metrics.totalTransactions)}
+                sub={shareOfTrades(metrics.buyShare, metrics.totalTransactions)}
               />
               <KpiTile
                 label="Sells"
                 value={<CountFigure value={metrics.sellCount} />}
-                sub={shareOfTrades(metrics.sellCount, metrics.totalTransactions)}
+                sub={shareOfTrades(metrics.sellShare, metrics.totalTransactions)}
               />
               <KpiTile
                 label="Win rate"
@@ -354,8 +371,12 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
                 label="Realised profit"
                 value={<MoneyFigure amount={metrics.realizedPnL} currency={baseCurrency} signed />}
                 tone={realizedTone}
-                sub={`From ${metrics.sellCount} ${metrics.sellCount === 1 ? 'sell' : 'sells'}`}
-                hint="Sum of the Result column on sells in this period, in your base currency."
+                sub={`From ${formatCount(metrics.sellsWithResult)} ${metrics.sellsWithResult === 1 ? 'sell' : 'sells'}`}
+                hint={
+                  metrics.resultAdjustments !== 0
+                    ? `Sum of the Result column on sells in this period, in your base currency. Includes ${formatSignedCurrency(metrics.resultAdjustments, baseCurrency)} of result adjustments made by Trading 212.`
+                    : 'Sum of the Result column on sells in this period, in your base currency.'
+                }
               />
               <KpiTile
                 label="Buy volume"
@@ -386,7 +407,7 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
                 }
                 sub={
                   metrics.mostTradedStock
-                    ? `${metrics.mostTradedStock.count} trades · ${metrics.mostTradedStock.name}`
+                    ? `${formatCount(metrics.mostTradedStock.count)} trades · ${metrics.mostTradedStock.name}`
                     : undefined
                 }
               />
@@ -404,7 +425,7 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
 
           <Region id="activity-patterns" label="Patterns">
             <Reveal className={chartGrid}>
-              <ChartCard title="Trades by weekday" color={3} note={`${metrics.totalTransactions} trades`}>
+              <ChartCard title="Trades by weekday" color={3} note={`${formatCount(metrics.totalTransactions)} trades`}>
                 <BarRows
                   rows={weekdays.rows}
                   color={3}

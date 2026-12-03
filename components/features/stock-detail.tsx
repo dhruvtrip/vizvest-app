@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
+import posthog from 'posthog-js'
 import { Button } from '@/components/ui/button'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Tile, TileNote } from '@/components/ui/tile'
@@ -16,8 +17,8 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { formatCurrency, formatDay, formatMonth, formatShares, formatSignedCurrency } from '@/lib/format'
-import { getPositionPartialExplanation, getSplitExplanation } from '@/lib/data-notes'
-import { resultInBase, type Position } from '@/lib/portfolio'
+import { getPositionPartialExplanation, getShareCountBasis, getSplitExplanation } from '@/lib/data-notes'
+import { SHARE_EPSILON, resultInBase, type Position } from '@/lib/portfolio'
 import { monthlyVolumes } from '@/lib/portfolio/metrics/trading'
 import { useDashboardStore } from '@/stores/useDashboardStore'
 import { ChartCard, KpiTile, Legend, StackedColumns } from '@/components/charts'
@@ -75,17 +76,22 @@ function NoteBadge({
   )
 }
 
-/** The two tiles that say what is held now, worded by how much the file proves. */
-function holdingTiles(position: Position) {
+/**
+ * The two tiles that say what is held now, worded by how much the file proves.
+ * @param historyIncomplete The file is known to start after the account did.
+ */
+function holdingTiles(position: Position, historyIncomplete: boolean) {
   const currency = position.baseCurrency
   const held = position.status === 'holding'
 
   if (position.quality === 'partial') {
     return {
       shares: {
-        value: held ? `${formatShares(position.shares)}+` : '—',
-        sub: held ? 'At least, from this file' : 'Not known from this file',
-        hint: `${getPositionPartialExplanation(position)} The figure counts only the shares this file shows.`
+        value: held ? formatShares(position.shares) : '—',
+        sub: held ? 'Counted in this file' : 'Not known from this file',
+        hint:
+          getPositionPartialExplanation(position) +
+          (held ? ' The figure adds up only the trades in this file, so what you hold can differ.' : '')
       },
       cost: {
         value: '—',
@@ -95,15 +101,15 @@ function holdingTiles(position: Position) {
     }
   }
 
-  const perShare = held && position.costBasis !== null ? position.costBasis / position.shares : null
+  const perShare = position.costPerShare
+  // A file that starts late can only speak for the trades it holds.
+  const heldLabel = historyIncomplete ? 'Counted in this file' : 'Held now'
+  const soldLabel = historyIncomplete ? 'All sold, in this file' : 'Fully sold'
   return {
     shares: {
       value: formatShares(position.shares),
-      sub: held ? 'Held now' : 'Fully sold',
-      hint:
-        'Shares bought minus shares sold' +
-        (position.splits.length > 0 ? ', restated for stock splits.' : '.') +
-        ' Every sale matches the profit Trading 212 reported for it, which confirms the count.'
+      sub: held ? heldLabel : soldLabel,
+      hint: getShareCountBasis(position, historyIncomplete)
     },
     cost: {
       value: held && position.costBasis !== null ? formatCurrency(position.costBasis, currency) : '—',
@@ -121,6 +127,7 @@ export function StockDetail({ className }: StockDetailProps) {
   const portfolio = useDashboardStore((state) => state.portfolio)
   const positionId = useDashboardStore((state) => state.selectedPositionId)
   const onBack = useDashboardStore((state) => state.backToOverview)
+  const setSplitReviewOpen = useDashboardStore((state) => state.setSplitReviewOpen)
 
   const position = useMemo(
     () => portfolio?.positions.find((candidate) => candidate.id === positionId) ?? null,
@@ -149,20 +156,27 @@ export function StockDetail({ className }: StockDetailProps) {
   if (!position) return null
 
   const currency = position.baseCurrency
-  const avgBuyPrice = position.buyShares > 0 ? position.buyVolume / position.buyShares : null
-  const avgSellPrice = position.sellShares > 0 ? position.sellVolume / position.sellShares : null
+  const avgBuyPrice = position.averageBuyPrice
+  const avgSellPrice = position.averageSellPrice
   const realizedTone = position.realizedResult > 0 ? 'up' : position.realizedResult < 0 ? 'down' : 'neutral'
-  const holding = holdingTiles(position)
+  const holding = holdingTiles(position, portfolio?.quality.history.incomplete ?? false)
   const otherTickers = position.tickers.filter((ticker) => ticker !== position.ticker)
   const showTicker = position.tickers.length > 1
   const perShareNote = position.splits.length > 0 ? ' Shares are in today\'s units, after splits.' : ''
+
+  // Splits the file does not state can be checked, and a suspected one answered, in the split review.
+  const reviewable = position.partialReason === 'jump' || position.splits.some((split) => split.source !== 'export')
+  const reviewSplits = () => {
+    posthog.capture('split_review_opened', { origin: 'position' })
+    setSplitReviewOpen(true)
+  }
 
   const title = (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <span className="ticker">{position.ticker}</span>
       {position.quality === 'partial' && (
         <NoteBadge
-          label="Partial data"
+          label={position.partialReason === 'jump' ? 'Needs confirmation' : 'Partial data'}
           explanation={getPositionPartialExplanation(position)}
           variant="warning"
           icon={<TriangleAlert size={12} strokeWidth={2} />}
@@ -170,6 +184,11 @@ export function StockDetail({ className }: StockDetailProps) {
       )}
       {position.splits.length > 0 && (
         <NoteBadge label="Split adjusted" explanation={getSplitExplanation(position)} variant="secondary" />
+      )}
+      {reviewable && (
+        <Button size="sm" variant="outline" onClick={reviewSplits}>
+          {position.partialReason === 'jump' ? 'Confirm split' : 'Review splits'}
+        </Button>
       )}
     </span>
   )
@@ -290,7 +309,7 @@ export function StockDetail({ className }: StockDetailProps) {
               <h3 className="text-sm font-medium leading-5">Trades</h3>
               <TileNote>
                 {count(trades.length, 'trade', 'trades')}, newest first
-                {position.splits.length > 0 && '. Shares and prices are as traded, before later splits'}
+                {position.splits.length > 0 && '. Shares and prices are as traded; today\'s share count is shown where a split changed it'}
               </TileNote>
             </div>
             <Table>
@@ -308,7 +327,13 @@ export function StockDetail({ className }: StockDetailProps) {
               <TableBody>
                 {trades.map((transaction, index) => {
                   const isBuy = transaction.kind === 'buy'
-                  const shares = formatShares(transaction['No. of shares'] ?? 0)
+                  const tradedShares = transaction['No. of shares'] ?? 0
+                  const shares = formatShares(tradedShares)
+                  // Set when a later split changed how many shares this trade stands for today.
+                  const sharesToday =
+                    Math.abs(transaction.adjustedShares - tradedShares) > SHARE_EPSILON
+                      ? formatShares(transaction.adjustedShares)
+                      : null
                   const price = formatCurrency(
                     transaction['Price / share'] ?? 0,
                     transaction['Currency (Price / share)'] || currency
@@ -336,8 +361,16 @@ export function StockDetail({ className }: StockDetailProps) {
                           {transaction.Ticker}
                         </TableCell>
                       )}
-                      <TableCell className="figure hidden whitespace-nowrap text-right sm:table-cell" aria-label={`${shares} shares`}>
+                      <TableCell
+                        className="figure hidden whitespace-nowrap text-right sm:table-cell"
+                        aria-label={`${shares} shares${sharesToday ? `, ${sharesToday} after stock splits` : ''}`}
+                      >
                         {shares}
+                        {sharesToday && (
+                          <span aria-hidden="true" className="block text-xs text-muted-foreground">
+                            {sharesToday} today
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className="figure hidden whitespace-nowrap text-right text-muted-foreground md:table-cell" aria-label={`Price per share: ${price}`}>
                         {price}

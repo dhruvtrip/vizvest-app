@@ -1,11 +1,14 @@
 import type { NormalizedTransaction } from '@/types/trading212'
 
 /**
- * How far a position's figures can be trusted.
- * - `verified`: every sell matches the profit Trading 212 reported for it.
+ * What the file says about a position's figures.
+ * - `verified`: nothing in the file contradicts them. Every sell that states a
+ *   profit matches it. This does not prove the file holds the whole history;
+ *   see `DataQuality.history`.
  * - `split-adjusted`: the same, after applying one or more stock splits.
- * - `partial`: the file does not hold the position's whole history, so the
- *   share count is a lower bound and the cost basis is unknown.
+ * - `partial`: the file proves that part of the position's history is missing
+ *   from it (or a stock split is), so the shares counted may be too few or too
+ *   many and the cost basis is unknown.
  */
 export type PositionQuality = 'verified' | 'split-adjusted' | 'partial'
 
@@ -13,20 +16,43 @@ export type PositionQuality = 'verified' | 'split-adjusted' | 'partial'
  * Why a position is partial.
  * - `shortfall`: more shares were sold than the file shows being bought.
  * - `mismatch`: Trading 212's profit implies a different average cost than the buys in the file.
+ * - `dividend`: a dividend was paid on more shares than the file shows being held.
+ * - `jump`: the price changed several times over between two trades close together, as it does at a
+ *   stock split, and no sale in the file confirms the share count across it.
  * - `currency`: some trades are in another account currency and were left out.
  * - `untraded`: dividends were paid but the file holds none of the stock's trades.
  */
-export type PartialReason = 'shortfall' | 'mismatch' | 'currency' | 'untraded'
+export type PartialReason = 'shortfall' | 'mismatch' | 'dividend' | 'jump' | 'currency' | 'untraded'
+
+/**
+ * Where a split comes from.
+ * - `export`: stated by split rows in the file.
+ * - `known`: from the built-in table of splits that exports do not record (`known-splits.ts`).
+ * - `inferred`: recovered from the profit Trading 212 reported on the sales after it.
+ * - `confirmed`: a suspected split (`SuspectedSplit`) that the user confirmed.
+ */
+export type SplitSource = 'export' | 'known' | 'inferred' | 'confirmed'
 
 export interface StockSplit {
-  /** Day of the first trade made after the split, `YYYY-MM-DD`. */
+  /**
+   * `export` and `known`: the day the split took effect. `inferred` and
+   * `confirmed`: the day of the first trade made after it, the latest it can
+   * have happened.
+   */
   dayKey: string
+  /** `inferred` and `confirmed`: the day of the last trade made before the split, the earliest it can have happened. */
+  afterDay: string | null
   /** New shares per old share: 20 for a 20-for-1 split, 1/15 for a 1-for-15 consolidation. */
   factor: number
-  /** `20:1`, `1:15` */
+  /** `20:1`, `1:15`, `3:2` */
   ratio: string
-  /** `export`: stated by split rows in the file. `inferred`: recovered from the Result column. */
-  source: 'export' | 'inferred'
+  source: SplitSource
+}
+
+/** A price change that may be a stock split the file does not record: the days of the trades either side of it. */
+export interface PriceJump {
+  afterDay: string
+  dayKey: string
 }
 
 /** One tradable line of a security: an ISIN in one price currency. Trading 212 keeps average cost per listing. */
@@ -34,12 +60,14 @@ export interface Listing {
   key: string
   positionId: string
   currency: string
-  /** Shares held now, in today's units. Never negative. */
+  /** Shares the file's trades add up to, in today's units. Never negative. What is held when the listing is not partial. */
   shares: number
   /** Average-cost basis of the shares still held, before fees. Null when partial. */
   costBasis: number | null
   quality: PositionQuality
   partialReason: PartialReason | null
+  /** Set when `partialReason` is `jump`. */
+  priceJump: PriceJump | null
   splits: StockSplit[]
   /** Shares sold that the file never shows being bought (today's units). */
   missingShares: number
@@ -59,9 +87,22 @@ export interface Position {
   tickers: string[]
   name: string
   baseCurrency: string
+  /** Shares the file's trades add up to, in today's units. What is held when the position is not partial. */
   shares: number
-  status: 'holding' | 'closed'
+  /**
+   * `holding`: shares are held. `closed`: everything bought was sold.
+   * `unknown`: the file counts no shares but proves its history of the stock
+   * is incomplete, so it cannot say whether any are held.
+   */
+  status: 'holding' | 'closed' | 'unknown'
+  /** Average-cost basis of the shares held, before fees. Null when partial. */
   costBasis: number | null
+  /** `costBasis` per share held. Null when nothing is held or the cost basis is unknown. */
+  costPerShare: number | null
+  /** Buy volume per share bought, fees included, in today's share units. Null without buys. */
+  averageBuyPrice: number | null
+  /** Sell volume per share sold, after fees, in today's share units. Null without sells. */
+  averageSellPrice: number | null
   buyVolume: number
   buyShares: number
   buyCount: number
@@ -78,8 +119,14 @@ export interface Position {
   dividendCount: number
   quality: PositionQuality
   partialReason: PartialReason | null
+  /** The earliest unconfirmed price jump among the listings, when `partialReason` is `jump`. */
+  priceJump: PriceJump | null
   splits: StockSplit[]
+  /** Shares sold, or paid a dividend on, beyond what the file shows being held (today's units). */
   missingShares: number
+  /** Sells that state a profit in the base currency, and how many of them the replay reproduces. */
+  sellsChecked: number
+  sellsMatched: number
   /** First and last day with any row for this position, `YYYY-MM-DD`. */
   dateRange: { start: string; end: string }
   listings: Listing[]
@@ -96,12 +143,85 @@ export interface IgnoredAction {
   rowCount: number
 }
 
-export interface InferredSplitNote {
+export interface AppliedSplitNote extends StockSplit {
   positionId: string
   ticker: string
   name: string
-  dayKey: string
+}
+
+export interface SplitRatio {
+  /** New shares per old share. */
+  factor: number
+  /** `20:1`, `1:15` */
   ratio: string
+}
+
+/**
+ * A price change that looks like a stock split, which nothing in the file
+ * confirms or rules out. Not applied: the stock stays unconfirmed until the
+ * user says whether it was a split (`SplitDecisions.answers`).
+ */
+export interface SuspectedSplit extends PriceJump {
+  /** Names this price change in `SplitDecisions.answers`. */
+  id: string
+  positionId: string
+  ticker: string
+  name: string
+  /** Currency of the two prices. */
+  currency: string
+  /** Price of the trade before the change and of the trade after it, in the share units of the later trade. */
+  priceBefore: number
+  priceAfter: number
+  /** How many times over the price changed, at least `PRICE_JUMP_MIN_RATIO`. */
+  times: number
+  /** The split ratio closest to the price change. */
+  suggested: SplitRatio
+  /** Every ratio that fits the price change and that no sale rules out, closest first. Starts with `suggested`. */
+  candidates: SplitRatio[]
+}
+
+/** The user's answer to a suspected split. */
+export interface SplitAnswer {
+  /** `SuspectedSplit.id` */
+  id: string
+  /** New shares per old share to apply, or null when the user says it was a price move, not a split. */
+  factor: number | null
+}
+
+/** A split from the built-in table, or an inferred one, that the user says did not happen. */
+export interface SwitchedOffSplit {
+  positionId: string
+  source: 'known' | 'inferred'
+  factor: number
+  afterDay: string | null
+  dayKey: string
+}
+
+/** What the user has told the dashboard about stock splits. Held in memory only, like the data itself. */
+export interface SplitDecisions {
+  answers: SplitAnswer[]
+  switchedOff: SwitchedOffSplit[]
+}
+
+/**
+ * Whether the file reaches back to the start of the account.
+ *
+ * A file can never prove that it does. It can prove that it does not: more
+ * cash is spent than it shows coming in, or shares are sold or paid dividends
+ * that it never shows being bought.
+ */
+export interface HistoryCheck {
+  /** True when anything below shows that earlier rows are missing. */
+  incomplete: boolean
+  /**
+   * False when the running cash balance could not be checked, because some
+   * rows are in another currency or of a type the dashboard does not use.
+   */
+  cashChecked: boolean
+  /** The lowest point of the running cash balance when it falls below zero: the day and how far below. */
+  cashShortfall: { dayKey: string; amount: number } | null
+  /** Positions whose own rows prove missing history (`shortfall`, `mismatch`, `dividend`, `untraded`). */
+  positionsMissingHistory: number
 }
 
 /** Everything the dashboard should tell the user about rows it could not use in full. */
@@ -110,8 +230,13 @@ export interface DataQuality {
   excludedCurrencies: ExcludedCurrency[]
   /** Row types the dashboard does not use (card payments, adjustments, …). */
   ignoredActions: IgnoredAction[]
-  /** Splits missing from the export and recovered from the Result column. */
-  inferredSplits: InferredSplitNote[]
+  /** Every stock split applied to a position, oldest first. */
+  appliedSplits: AppliedSplitNote[]
+  /** Price changes that may be splits and wait for the user's answer, oldest first. */
+  suspectedSplits: SuspectedSplit[]
+  /** Split rows whose other half is not in the file, and split rows that state no ratio. Not applied. */
+  unpairedSplitRows: number
+  history: HistoryCheck
   /** Dividend rows whose withholding tax could not be converted to the base currency. */
   unconvertedTaxRows: number
   /** Fee amounts in another currency, left out of the fee total. */

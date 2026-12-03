@@ -14,10 +14,18 @@ import {
 import { Tile, TileNote } from '@/components/ui/tile'
 import { Pagination } from '@/components/ui/pagination'
 import { cn } from '@/lib/utils'
-import { formatCurrency, formatDay, formatMonth, formatSignedCurrency, getCurrencySymbol } from '@/lib/format'
+import {
+  formatCompactCurrency,
+  formatCurrency,
+  formatDay,
+  formatMonth,
+  formatPercent,
+  formatSignedCurrency
+} from '@/lib/format'
 import {
   dividendGrowth,
   dividendsByPeriod,
+  medianPeriodAmount,
   quarterLabel,
   summarizeDividends,
   type DividendSummary,
@@ -74,37 +82,7 @@ const SORT_LABEL: Record<SortField, string> = {
 const SORT_VALUE: Record<SortField, (stock: StockDividends) => number> = {
   dividends: (stock) => stock.net,
   payments: (stock) => stock.paymentCount,
-  avgPayment: (stock) => average(stock.net, stock.paymentCount)
-}
-
-function average(total: number, count: number): number {
-  return count > 0 ? total / count : 0
-}
-
-/** `part` as a percentage of `whole`; 0 when there is no whole to measure against. */
-function percentOf(part: number, whole: number): number {
-  return whole > 0 ? (part / whole) * 100 : 0
-}
-
-function median(values: number[]): number {
-  if (values.length === 0) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  const mid = Math.floor(sorted.length / 2)
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
-}
-
-function formatPercent(value: number): string {
-  return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format(value)}%`
-}
-
-/** Short currency figure for chart labels: "€1.2K", "€85", "€8.7" */
-function formatCompactCurrency(amount: number, currency: string): string {
-  const abs = Math.abs(amount)
-  const formatted = new Intl.NumberFormat('en-US', {
-    notation: 'compact',
-    maximumFractionDigits: abs > 0 && abs < 10 ? 1 : 0
-  }).format(abs)
-  return `${amount < 0 ? '-' : ''}${getCurrencySymbol(currency)}${formatted}`
+  avgPayment: (stock) => stock.averagePayment
 }
 
 function growthDelta(growth: number | undefined): BarRow['delta'] {
@@ -169,7 +147,7 @@ interface DividendsViewProps {
 
 function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
   const [viewMode, setViewMode] = useState<ViewMode>('month')
-  const { payments, byStock, totalGross, totalTax, totalNet, paymentCount } = summary
+  const { payments, byStock, totalGross, totalTax, totalNet, paymentCount, averagePayment } = summary
 
   const cumulativeSeries: AreaDatum[] = useMemo(
     () =>
@@ -187,7 +165,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
     () => toPeriodColumns(periods, PERIOD_LABEL[viewMode], baseCurrency),
     [periods, viewMode, baseCurrency]
   )
-  const periodMedian = useMemo(() => median(periods.map((period) => period.amount)), [periods])
+  const periodMedian = useMemo(() => medianPeriodAmount(periods), [periods])
   const bestPeriod = useMemo(() => highestPeriod(periods), [periods])
 
   const yearRows: BarRow[] = useMemo(
@@ -208,7 +186,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
     posthog.capture('dividend_view_mode_changed', { view_mode: mode })
   }
 
-  const taxShare = formatPercent(percentOf(totalTax, totalGross))
+  const taxShare = formatPercent(summary.taxShare)
   // Payments are oldest first, so the last one is the most recent.
   const lastPaymentDay = payments[payments.length - 1].day
   const meterTitle = baseCurrency === 'EUR' ? 'Where each euro went' : 'Net income and tax'
@@ -246,7 +224,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
             label="Average per payment"
             value={
               <AnimatedCurrency
-                amount={average(totalNet, paymentCount)}
+                amount={averagePayment}
                 currency={baseCurrency}
                 formatFn={formatCurrency}
               />
@@ -291,7 +269,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
             }
             footnote={
               bestPeriod
-                ? `Best ${viewMode}: ${PERIOD_LABEL[viewMode](bestPeriod.key)}, ${formatCurrency(bestPeriod.amount, baseCurrency)}. Dashed line: the median ${viewMode}, ${formatCurrency(periodMedian, baseCurrency)}.`
+                ? `Best ${viewMode}: ${PERIOD_LABEL[viewMode](bestPeriod.key)}, ${formatCurrency(bestPeriod.amount, baseCurrency)}. Dashed line: the median ${viewMode} that had a payment, ${formatCurrency(periodMedian, baseCurrency)}.`
                 : undefined
             }
           >
@@ -364,7 +342,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
 
       <Region label="By stock" id="dividends-by-stock">
         <div className="space-y-3">
-          <IncomeByStock stocks={byStock} totalNet={totalNet} baseCurrency={baseCurrency} />
+          <IncomeByStock stocks={byStock} baseCurrency={baseCurrency} />
           <DividendPayersTable stocks={byStock} baseCurrency={baseCurrency} />
         </div>
       </Region>
@@ -375,12 +353,11 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
 interface IncomeByStockProps {
   /** Largest net income first. */
   stocks: StockDividends[]
-  totalNet: number
   baseCurrency: string
 }
 
 /** Ranked net income per position; selecting a row opens its figures inline. */
-function IncomeByStock({ stocks, totalNet, baseCurrency }: IncomeByStockProps) {
+function IncomeByStock({ stocks, baseCurrency }: IncomeByStockProps) {
   const [openPositionId, setOpenPositionId] = useState<string | null>(null)
 
   const stocksById = useMemo(() => new Map(stocks.map((stock) => [stock.positionId, stock])), [stocks])
@@ -393,9 +370,9 @@ function IncomeByStock({ stocks, totalNet, baseCurrency }: IncomeByStockProps) {
         note: stock.name,
         value: stock.net,
         display: formatCurrency(stock.net, baseCurrency),
-        delta: { display: formatPercent(percentOf(stock.net, totalNet)), tone: 'neutral' }
+        delta: { display: formatPercent(stock.shareOfTotal), tone: 'neutral' }
       })),
-    [stocks, totalNet, baseCurrency]
+    [stocks, baseCurrency]
   )
 
   const renderDetail = (row: BarRow) => {
@@ -406,7 +383,7 @@ function IncomeByStock({ stocks, totalNet, baseCurrency }: IncomeByStockProps) {
       ['Gross', formatCurrency(stock.gross, baseCurrency)],
       ['Tax withheld', formatCurrency(stock.tax, baseCurrency)],
       ['Net', formatCurrency(stock.net, baseCurrency)],
-      ['Average per payment', formatCurrency(average(stock.net, stock.paymentCount), baseCurrency)],
+      ['Average per payment', formatCurrency(stock.averagePayment, baseCurrency)],
       ['Last payment', formatDay(stock.lastDay)],
       [
         'Last net per share',
@@ -535,7 +512,7 @@ function DividendPayersTable({ stocks, baseCurrency }: DividendPayersTableProps)
                 {stock.paymentCount}
               </TableCell>
               <TableCell className="figure hidden whitespace-nowrap text-right sm:table-cell">
-                {formatCurrency(average(stock.net, stock.paymentCount), baseCurrency)}
+                {formatCurrency(stock.averagePayment, baseCurrency)}
               </TableCell>
               <TableCell className="figure hidden whitespace-nowrap pe-4 text-right text-muted-foreground sm:pe-5 md:table-cell">
                 {stock.lastPerShare
