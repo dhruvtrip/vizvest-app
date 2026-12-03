@@ -6,7 +6,7 @@ import Image from 'next/image'
 import Papa from 'papaparse'
 import posthog from 'posthog-js'
 import { cn } from '@/lib/utils'
-import { validateCSVColumns, validateTransactions } from '@/lib/csv-validator'
+import { PAPA_OPTIONS, buildTransactions } from '@/lib/portfolio/parse'
 import type { Trading212Transaction } from '@/types/trading212'
 import { useDashboardStore } from '@/stores/useDashboardStore'
 import { useShallow } from 'zustand/react/shallow'
@@ -67,31 +67,17 @@ function preflight(files: File[]): FilePreFlight[] {
   })
 }
 
+/** Reads one file as text cells and converts it with the Trading 212 parser. */
 function parseOne(file: File): Promise<{ fileName: string; data: Trading212Transaction[]; errors: string[] }> {
   return new Promise((resolve) => {
-    Papa.parse<Trading212Transaction>(file, {
-      header: true,
-      dynamicTyping: true,
-      skipEmptyLines: true,
+    Papa.parse<Record<string, unknown>>(file, {
+      ...PAPA_OPTIONS,
       complete: (results) => {
-        const errors: string[] = []
-
-        const columnValidation = validateCSVColumns(results.meta.fields || [])
-        if (!columnValidation.isValid) {
-          errors.push(...columnValidation.errors.map(e => `${file.name}: ${e}`))
-        }
-
-        if (columnValidation.isValid) {
-          const dataValidation = validateTransactions(results.data)
-          if (!dataValidation.isValid) {
-            errors.push(...dataValidation.errors.map(e => `${file.name}: ${e}`))
-          }
-        }
-
+        const { transactions, errors } = buildTransactions(results.data, results.meta.fields ?? [])
         resolve({
           fileName: file.name,
-          data: results.data as Trading212Transaction[],
-          errors
+          data: transactions,
+          errors: errors.map((error) => `${file.name}: ${error}`)
         })
       },
       error: (error) => {

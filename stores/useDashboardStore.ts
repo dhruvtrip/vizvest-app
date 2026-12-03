@@ -1,9 +1,11 @@
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
-import { normalizeAllTransactions } from '@/lib/currency-normalizer'
-import { detectPartialData } from '@/lib/partial-data-detector'
+import { detectPartialData } from '@/lib/data-notes'
 import { mergeAndDedupe, type MergeResult, type ParsedFile } from '@/lib/csv-merger'
+import { buildPortfolio, type Portfolio } from '@/lib/portfolio'
 import type { Trading212Transaction, NormalizedTransaction, PartialDataWarning } from '@/types/trading212'
+
+const DEFAULT_BASE_CURRENCY = 'USD'
 
 export interface UploadInfo {
   fileName: string
@@ -21,9 +23,13 @@ export interface MergeBanner {
 
 interface DashboardState {
   rawTransactions: Trading212Transaction[]
+  /** Everything the dashboard shows is read from this. Null until a file is loaded. */
+  portfolio: Portfolio | null
+  /** `portfolio.transactions`, kept at the top level for convenience. */
   normalizedTransactions: NormalizedTransaction[]
   baseCurrency: string
-  selectedTicker: string | null
+  /** `Position.id` of the stock page being shown, or null. */
+  selectedPositionId: string | null
   uploadInfo: UploadInfo | null
   showUpload: boolean
   isAlertDismissed: boolean
@@ -35,6 +41,7 @@ interface DashboardState {
   showTradingActivityDashboard: boolean
   partialDataWarning: PartialDataWarning | null
   isPartialDataDismissed: boolean
+  isDataNotesDismissed: boolean
   mergeBanner: MergeBanner | null
   isMergeBannerDismissed: boolean
   pendingMerge: MergeResult | null
@@ -48,7 +55,8 @@ interface DashboardState {
   uploadAnother: () => void
   dismissAlert: () => void
   dismissPartialDataAlert: () => void
-  setSelectedTicker: (ticker: string | null) => void
+  dismissDataNotes: () => void
+  setSelectedPositionId: (positionId: string | null) => void
   navigate: (view: string) => void
   setMobileSidebarOpen: (open: boolean) => void
   backToOverview: () => void
@@ -57,9 +65,10 @@ interface DashboardState {
 
 const initialState = {
   rawTransactions: [] as Trading212Transaction[],
+  portfolio: null as Portfolio | null,
   normalizedTransactions: [] as NormalizedTransaction[],
-  baseCurrency: 'USD',
-  selectedTicker: null as string | null,
+  baseCurrency: DEFAULT_BASE_CURRENCY,
+  selectedPositionId: null as string | null,
   uploadInfo: null as UploadInfo | null,
   showUpload: true,
   isAlertDismissed: false,
@@ -71,6 +80,7 @@ const initialState = {
   showTradingActivityDashboard: false,
   partialDataWarning: null as PartialDataWarning | null,
   isPartialDataDismissed: false,
+  isDataNotesDismissed: false,
   mergeBanner: null as MergeBanner | null,
   isMergeBannerDismissed: false,
   pendingMerge: null as MergeResult | null
@@ -86,7 +96,7 @@ export const useDashboardStore = create<DashboardState>()(
           rawTransactions: data,
           uploadInfo,
           showUpload: false,
-          selectedTicker: null,
+          selectedPositionId: null,
           error: null,
           isAlertDismissed: false,
           mergeBanner: null,
@@ -124,7 +134,7 @@ export const useDashboardStore = create<DashboardState>()(
           rawTransactions: merge.merged,
           uploadInfo,
           showUpload: false,
-          selectedTicker: null,
+          selectedPositionId: null,
           error: null,
           isAlertDismissed: false,
           pendingMerge: null,
@@ -148,8 +158,9 @@ export const useDashboardStore = create<DashboardState>()(
         const raw = get().rawTransactions
         if (raw.length === 0) {
           set({
+            portfolio: null,
             normalizedTransactions: [],
-            baseCurrency: 'USD',
+            baseCurrency: DEFAULT_BASE_CURRENCY,
             partialDataWarning: null
           })
           return
@@ -158,22 +169,20 @@ export const useDashboardStore = create<DashboardState>()(
         set({ isNormalizing: true, error: null })
 
         try {
-          const normalized = normalizeAllTransactions(raw, forcedBaseCurrency)
-          const detected = normalized[0]?.detectedBaseCurrency || 'USD'
-
-          // Detect partial data after normalization
-          const partialDataWarning = detectPartialData(normalized)
-
+          const portfolio = buildPortfolio(raw, forcedBaseCurrency)
           set({
-            normalizedTransactions: normalized,
-            baseCurrency: detected,
+            portfolio,
+            normalizedTransactions: portfolio.transactions,
+            baseCurrency: portfolio.baseCurrency,
             isNormalizing: false,
-            partialDataWarning,
-            isPartialDataDismissed: false
+            partialDataWarning: detectPartialData(portfolio),
+            isPartialDataDismissed: false,
+            isDataNotesDismissed: false
           })
         } catch (err) {
           set({
-            error: err instanceof Error ? err.message : 'Failed to normalize transactions',
+            error: err instanceof Error ? err.message : 'Failed to read transactions',
+            portfolio: null,
             normalizedTransactions: [],
             isNormalizing: false,
             partialDataWarning: null
@@ -185,12 +194,14 @@ export const useDashboardStore = create<DashboardState>()(
         set({
           showUpload: true,
           rawTransactions: [],
+          portfolio: null,
           normalizedTransactions: [],
           uploadInfo: null,
-          selectedTicker: null,
+          selectedPositionId: null,
           isAlertDismissed: false,
           partialDataWarning: null,
           isPartialDataDismissed: false,
+          isDataNotesDismissed: false,
           mergeBanner: null,
           isMergeBannerDismissed: false,
           pendingMerge: null
@@ -201,12 +212,14 @@ export const useDashboardStore = create<DashboardState>()(
 
       dismissPartialDataAlert: () => set({ isPartialDataDismissed: true }),
 
-      setSelectedTicker: (ticker) => set({ selectedTicker: ticker }),
+      dismissDataNotes: () => set({ isDataNotesDismissed: true }),
+
+      setSelectedPositionId: (positionId) => set({ selectedPositionId: positionId }),
 
       navigate: (view) => {
         set({
           currentView: view,
-          selectedTicker: null,
+          selectedPositionId: null,
           showDividendsDashboard: view === 'dividends',
           showTradingActivityDashboard: view === 'activity'
         })
@@ -216,7 +229,7 @@ export const useDashboardStore = create<DashboardState>()(
 
       backToOverview: () => {
         set({
-          selectedTicker: null,
+          selectedPositionId: null,
           showDividendsDashboard: false,
           showTradingActivityDashboard: false,
           currentView: 'portfolio'

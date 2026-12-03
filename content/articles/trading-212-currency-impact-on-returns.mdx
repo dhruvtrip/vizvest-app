@@ -172,16 +172,16 @@ Our guide on [how to export Trading 212 data](/articles/how-to-export-trading-21
 
 ## How does Vizvest put every currency into one total?
 
-Vizvest picks one base currency and converts each row into it using the exchange rate already in your CSV. It doesn't fetch outside rates, so your totals match the rates Trading 212 actually used.
+Vizvest adds up the `Total` column, which Trading 212 has already converted into your account currency at the rate it used for that trade. It doesn't fetch outside rates and doesn't convert anything again, so your totals match what actually moved in your account.
 
 When you [upload your Trading 212 export to Vizvest](/dashboard), it:
 
 1. **Detects your base currency** as the most common value in the `Currency (Total)` column. For most people that's simply their account currency.
 2. **Keeps rows already in that currency as they are.** Because `Total` is in your account currency, pence-priced UK shares and dollar-priced US shares are added up together in pounds.
-3. **Converts any row whose total is in another currency** by dividing it by that row's `Exchange rate`.
-4. **Asks you to choose** if you upload several files that use different base currencies, for example exports from two accounts.
+3. **Leaves out rows whose total is in another account currency**, and tells you how many. The `Exchange rate` on a row is between the share's currency and that row's account currency, so the file holds no rate that would convert one account currency into another exactly.
+4. **Asks you to choose** if you upload several files that use different account currencies, for example exports from two accounts. It shows the one you pick.
 
-From there, buy and sell volume, deposits, dividends and realised profit (from the `Result` column) all appear in one currency. The overview adds up the `Currency conversion fee` column into a single currency fees figure, so you can see what conversions have cost you over your whole history. Transaction tables still show each share's price in its own currency, with pence marked as p.
+From there, buy and sell volume, deposits, dividends and realised profit (from the `Result` column) all appear in one currency. The overview adds up every fee and transaction tax column, `Currency conversion fee` included, into a fees and taxes figure with a breakdown, so you can see what conversions have cost you over your whole history. Transaction tables still show each share's price in its own currency, with pence marked as p.
 
 Vizvest runs entirely in your browser. Your file is never uploaded or stored, and refreshing the page clears it. It has no live prices, so it can't show the current value or unrealised FX impact of positions you still hold. Use the Return breakdown in the Trading 212 app for those. If you hold pies with foreign slices, our [Trading 212 pie performance guide](/articles/trading-212-pie-performance) shows how to review them.
 
@@ -192,4 +192,4 @@ Vizvest runs entirely in your browser. Your file is never uploaded or stored, an
 - On foreign shares, **Return = Gain/Loss + FX impact**. A US stock can be up in dollars and down in pounds.
 - UK shares are usually priced in **pence (GBX)**. Divide by 100 for pounds. Your CSV's `Total` is already in your account currency.
 - A **multi-currency** Invest or SIPP account cuts FX fees for frequent traders but doesn't remove exchange rate risk. The Stocks ISA uses the primary currency only.
-- [Vizvest](/dashboard) converts every row of your export to one base currency at the rate in the file, and totals your currency conversion fees.
+- [Vizvest](/dashboard) adds up your export in your account currency, using the totals Trading 212 already converted, and totals your currency conversion fees.

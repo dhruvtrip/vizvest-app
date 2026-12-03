@@ -3,204 +3,97 @@
 import { useMemo } from 'react'
 import { AnimatedCurrency } from '@/components/ui/animated-number'
 import { KpiTile } from '@/components/charts'
-import { PageHeader, Region } from '@/components/features/dashboard-layout'
-import type { NormalizedTransaction } from '@/types/trading212'
+import { PageHeader, Region, kpiGrid } from '@/components/features/dashboard-layout'
 import { useDashboardStore } from '@/stores/useDashboardStore'
-import { isBuyAction, isSellAction, isDividendAction, isDepositAction } from '@/lib/transaction-utils'
-
-/**
- * Currency symbols for common currencies
- */
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  GBX: 'p',
-  EUR: '€',
-  GBP: '£',
-  JPY: '¥',
-  CHF: 'CHF',
-  CAD: 'C$',
-  AUD: 'A$'
-}
-
-function getCurrencySymbol(currency: string): string {
-  return CURRENCY_SYMBOLS[currency.toUpperCase()] || currency
-}
-
-function formatCurrency(amount: number, currency: string): string {
-  const symbol = getCurrencySymbol(currency)
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(Math.abs(amount))
-
-  const sign = amount < 0 ? '-' : ''
-  return `${sign}${symbol}${formatted}`
-}
+import { formatCurrency, formatSignedCurrency } from '@/lib/format'
+import { calculateOverview, type OverviewMetrics } from '@/lib/portfolio/metrics/overview'
 
 interface PortfolioMetricsProps {
-  transactions?: NormalizedTransaction[]
   className?: string
 }
 
 interface MetricData {
   label: string
-  rawValue: number
-  subValue?: string
+  value: number
+  sub: string
   hint: string
   tone?: 'neutral' | 'up' | 'down'
   signed?: boolean
 }
 
-/**
- * Calculates global portfolio metrics from all transactions
- */
-function calculateGlobalMetrics(transactions: NormalizedTransaction[]) {
-  const baseCurrency = transactions[0]?.detectedBaseCurrency || 'USD'
-
-  let totalInvested = 0
-  let totalSold = 0
-  let realizedPnL = 0
-  let totalDividends = 0
-  let totalFees = 0
-  let totalDeposit = 0
-  let depositCount = 0
-  let holdingsCount = 0
-  let soldCount = 0
-
-  // Track unique tickers for holdings vs sold
-  const tickerStatus = new Map<string, { shares: number }>()
-
-  // Track date range
-  let minDate = ''
-  let maxDate = ''
-
-  for (const t of transactions) {
-    // Track date range
-    if (!minDate || t.Time < minDate) minDate = t.Time
-    if (!maxDate || t.Time > maxDate) maxDate = t.Time
-
-    // Calculate fees (currency conversion fees)
-    const fee = t['Currency conversion fee'] || 0
-    totalFees += Math.abs(fee)
-
-    if (isBuyAction(t.Action)) {
-      totalInvested += Math.abs(t.totalInBaseCurrency || 0)
-
-      // Track shares per ticker
-      if (t.Ticker) {
-        const current = tickerStatus.get(t.Ticker) || { shares: 0 }
-        current.shares += t['No. of shares'] || 0
-        tickerStatus.set(t.Ticker, current)
-      }
-    } else if (isSellAction(t.Action)) {
-      totalSold += Math.abs(t.totalInBaseCurrency || 0)
-      realizedPnL += t.Result || 0
-
-      // Track shares per ticker
-      if (t.Ticker) {
-        const current = tickerStatus.get(t.Ticker) || { shares: 0 }
-        current.shares -= t['No. of shares'] || 0
-        tickerStatus.set(t.Ticker, current)
-      }
-    } else if (isDepositAction(t.Action)) {
-      totalDeposit += Math.abs(t.totalInBaseCurrency ?? 0)
-      depositCount++
-    } else if (isDividendAction(t.Action)) {
-      totalDividends += Math.abs(t.totalInBaseCurrency || 0)
-    }
-  }
-
-  // Count holdings vs sold positions
-  for (const [, status] of tickerStatus) {
-    if (status.shares > 0.0001) {
-      holdingsCount++
-    } else {
-      soldCount++
-    }
-  }
-
-  // Net invested = total bought - total sold (can be negative)
-  const netInvested = totalInvested - totalSold
-
-  // Calculate days covered
-  const daysCovered = minDate && maxDate
-    ? Math.ceil((new Date(maxDate).getTime() - new Date(minDate).getTime()) / (1000 * 60 * 60 * 24))
-    : 0
-
-  return {
-    totalInvested,
-    totalSold,
-    netInvested,
-    realizedPnL,
-    totalDividends,
-    totalFees,
-    totalDeposit,
-    depositCount,
-    holdingsCount,
-    soldCount,
-    baseCurrency,
-    dateRange: { start: minDate, end: maxDate },
-    daysCovered
-  }
-}
-
-/** Adds a + to gains so the sign of money always shows. */
-function formatSignedCurrency(amount: number, currency: string): string {
-  return `${amount > 0 ? '+' : ''}${formatCurrency(amount, currency)}`
-}
-
 const plural = (count: number, word: string) => `${count} ${word}${count !== 1 ? 's' : ''}`
 
-export function PortfolioMetrics ({ transactions: transactionsProp, className }: PortfolioMetricsProps) {
-  const storeTransactions = useDashboardStore((state) => state.normalizedTransactions)
-  const transactions = transactionsProp ?? storeTransactions
-  const metrics = useMemo(
-    () => calculateGlobalMetrics(transactions),
-    [transactions]
-  )
+/** `Currency conversion fee €126.38, Deposit fee €12.36` */
+function feeBreakdown(metrics: OverviewMetrics): string {
+  if (metrics.fees.lines.length === 0) return 'No fees or transaction taxes appear in this export.'
+  const lines = metrics.fees.lines
+    .map((line) => `${line.name} ${formatCurrency(line.amount, metrics.baseCurrency)}`)
+    .join(', ')
+  return `Every fee and transaction tax column in your export: ${lines}. Tax withheld on dividends is shown on the Dividends page.`
+}
 
+function buildTiles(metrics: OverviewMetrics): MetricData[] {
   const realizedTone = metrics.realizedPnL > 0 ? 'up' : metrics.realizedPnL < 0 ? 'down' : 'neutral'
-
-  const metricCards: MetricData[] = [
+  return [
     {
       label: 'Buy volume',
-      rawValue: metrics.totalInvested,
-      subValue: 'Total bought',
-      hint: 'Everything you spent buying shares in this export, in your base currency.'
+      value: metrics.buyVolume,
+      sub: 'Total bought',
+      hint: 'Everything you paid for shares in this export, fees included, in your account currency.'
     },
     {
       label: 'Sell volume',
-      rawValue: metrics.totalSold,
-      subValue: 'Total sold',
-      hint: 'Everything you received from selling shares in this export.'
+      value: metrics.sellVolume,
+      sub: 'Total sold',
+      hint: 'Everything you received from selling shares in this export, after fees.'
     },
     {
       label: 'Realised profit',
-      rawValue: metrics.realizedPnL,
-      subValue: `${plural(metrics.soldCount, 'position')} fully sold`,
+      value: metrics.realizedPnL,
+      sub: 'Before fees',
       tone: realizedTone,
       signed: true,
-      hint: 'Profit or loss on the shares you sold, taken from the Result column of your export.'
+      hint:
+        'Profit or loss on the shares you sold: the Result column of your export, which Trading 212 works out at average cost, before fees.'
     },
     {
       label: 'Dividends',
-      rawValue: metrics.totalDividends,
-      subValue: 'Dividend income',
-      hint: 'Dividend payments received in this export.'
+      value: metrics.dividendsNet,
+      sub: 'Received after tax',
+      hint: 'Dividends paid into your account in this export, after tax withheld at source.'
     },
     {
-      label: 'Currency fees',
-      rawValue: metrics.totalFees,
-      subValue: 'Conversion costs',
-      hint: 'Fees Trading 212 charged to convert currency when you traded shares priced in another currency.'
+      label: 'Fees and taxes',
+      value: metrics.fees.total,
+      sub: metrics.fees.lines.length > 1 ? `${metrics.fees.lines.length} kinds of charge` : 'Charged on your account',
+      hint: feeBreakdown(metrics)
     },
     {
       label: 'Deposits',
-      rawValue: metrics.totalDeposit,
-      subValue: `${plural(metrics.depositCount, 'deposit')} made`,
+      value: metrics.deposits.total,
+      sub: `${plural(metrics.deposits.count, 'deposit')} made`,
       hint: 'Money you paid into your account in this export.'
+    },
+    {
+      label: 'Withdrawals',
+      value: metrics.withdrawals.total,
+      sub: `${plural(metrics.withdrawals.count, 'withdrawal')} made`,
+      hint: 'Money you took out of your account in this export.'
+    },
+    {
+      label: 'Interest',
+      value: metrics.interest.total,
+      sub: `${plural(metrics.interest.count, 'payment')} received`,
+      hint: 'Interest Trading 212 paid on your uninvested cash and on shares lent out.'
     }
   ]
+}
+
+/** Headline figures of the account: what was bought, sold, earned and paid. */
+export function PortfolioMetrics({ className }: PortfolioMetricsProps) {
+  const portfolio = useDashboardStore((state) => state.portfolio)
+  const metrics = useMemo(() => (portfolio ? calculateOverview(portfolio) : null), [portfolio])
+  if (!metrics) return null
 
   return (
     <div className={className}>
@@ -210,29 +103,21 @@ export function PortfolioMetrics ({ transactions: transactionsProp, className }:
       />
 
       <Region label="Summary" id="portfolio-summary">
-        <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 lg:grid-cols-3">
-          {metricCards.map((metric) => {
+        <div className={kpiGrid}>
+          {buildTiles(metrics).map((metric) => {
             const format = metric.signed ? formatSignedCurrency : formatCurrency
-            // The tile fits its figure to its width by character count; the
-            // count-up node hides that count, so it is passed down here.
-            const chars = Math.max(4, format(metric.rawValue, metrics.baseCurrency).length)
             return (
-              <div key={metric.label} className="min-w-0" style={{ '--vz-chars': chars } as React.CSSProperties}>
-                <KpiTile
-                  className="h-full"
-                  label={metric.label}
-                  hint={metric.hint}
-                  tone={metric.tone}
-                  sub={metric.subValue}
-                  value={
-                    <AnimatedCurrency
-                      amount={metric.rawValue}
-                      currency={metrics.baseCurrency}
-                      formatFn={format}
-                    />
-                  }
-                />
-              </div>
+              <KpiTile
+                key={metric.label}
+                className="h-full"
+                label={metric.label}
+                hint={metric.hint}
+                tone={metric.tone}
+                sub={metric.sub}
+                // The count-up node hides the figure's length, which the tile needs to fit it.
+                chars={Math.max(4, format(metric.value, metrics.baseCurrency).length)}
+                value={<AnimatedCurrency amount={metric.value} currency={metrics.baseCurrency} formatFn={format} />}
+              />
             )
           })}
         </div>

@@ -1,24 +1,25 @@
 'use client'
 
-import { useMemo, useState, useEffect } from 'react'
+import { useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import posthog from 'posthog-js'
 import { AnimatedCurrency, AnimatedCount } from '@/components/ui/animated-number'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow
-} from '@/components/ui/table'
+import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { formatCurrency, formatDay, formatMonth, formatShares, formatSignedCurrency } from '@/lib/format'
+import { resultInBase, type Portfolio } from '@/lib/portfolio'
+import {
+  calculateTradingMetrics,
+  datedTrades,
+  monthlyVolumes,
+  tradingYears,
+  weekdayActivity
+} from '@/lib/portfolio/metrics/trading'
 import type { NormalizedTransaction } from '@/types/trading212'
 import { useDashboardStore } from '@/stores/useDashboardStore'
 import { TradingHeatmap } from '@/components/ui/trading-heatmap'
 import { TradingStatsBento } from '@/components/features/trading-stats-bento'
 import { Pagination } from '@/components/ui/pagination'
-import { isTradeAction, isBuyAction } from '@/lib/transaction-utils'
 import { Tile, TileNote, TileTitle } from '@/components/ui/tile'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,212 +34,17 @@ import {
   kpiGrid
 } from '@/components/features/dashboard-layout'
 
-/**
- * Currency symbols for common currencies
- */
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  GBX: 'p',
-  GBP: '£',
-  EUR: '€',
-  CHF: 'CHF',
-  CAD: 'C$'
-}
-
-/**
- * Gets the currency symbol for a given currency code
- */
-function getCurrencySymbol(currency: string): string {
-  return CURRENCY_SYMBOLS[currency.toUpperCase()] || currency
-}
-
-/**
- * Formats a number as currency with symbol
- */
-function formatCurrency(amount: number, currency: string): string {
-  const symbol = getCurrencySymbol(currency)
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(Math.abs(amount))
-
-  const sign = amount < 0 ? '-' : ''
-  return `${sign}${symbol}${formatted}`
-}
-
-/**
- * Formats a date string for display
- */
-function formatDate(dateString: string): string {
-  const date = new Date(dateString)
-  return new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
-  }).format(date)
-}
-
-/**
- * Formats shares number
- */
-function formatShares(shares: number): string {
-  return new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 4
-  }).format(shares)
-}
-
-/**
- * Extracts year from date string
- */
-function getYear(dateString: string): number {
-  return new Date(dateString).getFullYear()
-}
-
-interface TradingMetrics {
-  totalTransactions: number
-  buyCount: number
-  sellCount: number
-  totalBuyVolume: number
-  totalSellVolume: number
-  netCashFlow: number
-  realizedPnL: number
-  profitableTrades: number
-  losingTrades: number
-  winRate: number
-  averageTransactionSize: number
-  mostTradedStock: {
-    ticker: string
-    name: string
-    count: number
-  } | null
-  baseCurrency: string
-}
-
-/**
- * Calculates trading metrics from transactions
- */
-function calculateTradingMetrics(
-  transactions: NormalizedTransaction[]
-): TradingMetrics {
-  const baseCurrency = transactions[0]?.detectedBaseCurrency || 'USD'
-
-  // Filter to only buy/sell trades (Market and Limit orders)
-  const trades = transactions.filter((t) => isTradeAction(t.Action))
-
-  if (trades.length === 0) {
-    return {
-      totalTransactions: 0,
-      buyCount: 0,
-      sellCount: 0,
-      totalBuyVolume: 0,
-      totalSellVolume: 0,
-      netCashFlow: 0,
-      realizedPnL: 0,
-      profitableTrades: 0,
-      losingTrades: 0,
-      winRate: 0,
-      averageTransactionSize: 0,
-      mostTradedStock: null,
-      baseCurrency
-    }
-  }
-
-  let buyCount = 0
-  let sellCount = 0
-  let totalBuyVolume = 0
-  let totalSellVolume = 0
-  let realizedPnL = 0
-  let profitableTrades = 0
-  let losingTrades = 0
-  const stockCounts = new Map<string, { name: string; count: number }>()
-
-  for (const trade of trades) {
-    const isBuy = isBuyAction(trade.Action)
-    const volume = Math.abs(trade.totalInBaseCurrency || 0)
-
-    if (isBuy) {
-      buyCount++
-      totalBuyVolume += volume
-    } else {
-      sellCount++
-      totalSellVolume += volume
-      
-      // Track realized P&L from CSV Result column
-      const result = trade.Result || 0
-      realizedPnL += result
-      
-      // Track win/loss statistics
-      if (result > 0) {
-        profitableTrades++
-      } else if (result < 0) {
-        losingTrades++
-      }
-    }
-
-    // Track most traded stock
-    if (trade.Ticker) {
-      const existing = stockCounts.get(trade.Ticker)
-      if (existing) {
-        existing.count++
-      } else {
-        stockCounts.set(trade.Ticker, {
-          name: trade.Name || trade.Ticker,
-          count: 1
-        })
-      }
-    }
-  }
-
-  const totalTransactions = buyCount + sellCount
-  const netCashFlow = totalBuyVolume - totalSellVolume
-  const winRate = sellCount > 0 ? (profitableTrades / sellCount) * 100 : 0
-  const averageTransactionSize = totalTransactions > 0
-    ? (totalBuyVolume + totalSellVolume) / totalTransactions
-    : 0
-
-  // Find most traded stock
-  let mostTradedStock: { ticker: string; name: string; count: number } | null = null
-  for (const [ticker, data] of stockCounts.entries()) {
-    if (!mostTradedStock || data.count > mostTradedStock.count) {
-      mostTradedStock = {
-        ticker,
-        name: data.name,
-        count: data.count
-      }
-    }
-  }
-
-  return {
-    totalTransactions,
-    buyCount,
-    sellCount,
-    totalBuyVolume,
-    totalSellVolume,
-    netCashFlow,
-    realizedPnL,
-    profitableTrades,
-    losingTrades,
-    winRate,
-    averageTransactionSize,
-    mostTradedStock,
-    baseCurrency
-  }
-}
-
-/**
- * Signed money: "+" for gains, formatCurrency's "-" for losses.
- */
-function formatSignedCurrency(amount: number, currency: string): string {
-  return `${amount > 0 ? '+' : ''}${formatCurrency(amount, currency)}`
-}
-
-const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const ALL_YEARS = 'all'
+const ITEMS_PER_PAGE = 50
 /** Monday first; weekend days only appear when they have trades. */
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
+const WEEKEND = new Set([0, 6])
 
-const monthLabel = (year: number, month: number) =>
-  new Date(year, month, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+const shareOfTrades = (part: number, total: number) =>
+  total > 0 ? `${Math.round((part / total) * 100)}% of trades` : undefined
+
+/** Tooltip for an amount in another account currency: shown as exported, counted in no figure. */
+const leftOutNote = (baseCurrency: string) => `Not in ${baseCurrency}, left out of totals`
 
 /**
  * Money figure for a KPI tile: counts up on load and rolls to the new value
@@ -260,12 +66,12 @@ function CountFigure({ value }: { value: number }) {
 }
 
 /** Buy / Sell tag. The full order type (Limit buy, Stop sell) stays in the title and for screen readers. */
-function ActionBadge({ action }: { action: string }) {
-  const isBuy = isBuyAction(action)
+function ActionBadge({ transaction }: { transaction: NormalizedTransaction }) {
+  const isBuy = transaction.kind === 'buy'
   return (
-    <Badge variant={isBuy ? 'up' : 'down'} title={action}>
+    <Badge variant={isBuy ? 'up' : 'down'} title={transaction.Action}>
       <span aria-hidden="true">{isBuy ? 'Buy' : 'Sell'}</span>
-      <span className="sr-only">{action}</span>
+      <span className="sr-only">{transaction.Action}</span>
     </Badge>
   )
 }
@@ -294,192 +100,202 @@ function EmptyActivity({
   )
 }
 
+function ActivityHeader({ actions }: { actions?: React.ReactNode }) {
+  return (
+    <PageHeader
+      title="Trading activity"
+      description="Every buy and sell in your export, when you traded and how it went."
+      actions={actions}
+    />
+  )
+}
+
+function NoTradingActivity({ className }: { className?: string }) {
+  return (
+    <DashboardPage className={className}>
+      <ActivityHeader />
+      <EmptyActivity
+        icon={<ArrowLeftRight size={20} />}
+        title="No trading activity found"
+        body="This export has no buy or sell orders. Upload a Trading 212 export that covers your trades to see them here."
+      />
+    </DashboardPage>
+  )
+}
+
+/** One row of the transaction table. Every amount is a field of the transaction, formatted. */
+function TransactionRow({ transaction, baseCurrency }: { transaction: NormalizedTransaction; baseCurrency: string }) {
+  const day = transaction.when?.dayKey
+  const isSell = transaction.kind === 'sell'
+  const totalCurrency = transaction['Currency (Total)']
+
+  const result = isSell ? resultInBase(transaction) : null
+  // A Result the engine cannot count (stated in another currency) is still shown, as exported.
+  const uncountedResult = isSell && result === null && typeof transaction.Result === 'number' ? transaction.Result : null
+  const resultTone = result === null ? '' : result > 0 ? 'text-up' : result < 0 ? 'text-down' : 'text-foreground'
+
+  return (
+    <TableRow>
+      <TableCell className="figure whitespace-nowrap ps-4 pe-2 sm:ps-5 sm:pe-3 xl:pe-4">
+        {/* The year drops off on the narrowest phones so the four key columns fit. */}
+        <span className="max-[359px]:hidden">{formatDay(day)}</span>
+        <span className="min-[360px]:hidden" title={formatDay(day)}>
+          {formatDay(day, 'short')}
+        </span>
+      </TableCell>
+      <TableCell className="px-2 sm:px-3 xl:px-4">
+        <ActionBadge transaction={transaction} />
+      </TableCell>
+      <TableCell className="ticker whitespace-nowrap px-2 sm:px-3 xl:px-4">{transaction.Ticker || '-'}</TableCell>
+      <TableCell className="hidden px-3 text-muted-foreground md:table-cell xl:px-4">
+        <span className="block max-w-[6rem] truncate lg:max-w-[10rem] xl:max-w-[16rem]" title={transaction.Name || undefined}>
+          {transaction.Name || '-'}
+        </span>
+      </TableCell>
+      <TableCell className="figure hidden whitespace-nowrap px-4 text-right xl:table-cell">
+        {formatShares(transaction['No. of shares'] ?? 0)}
+      </TableCell>
+      <TableCell className="figure hidden whitespace-nowrap px-3 text-right sm:table-cell xl:px-4">
+        {formatCurrency(transaction['Price / share'] ?? 0, transaction['Currency (Price / share)'] || baseCurrency)}
+      </TableCell>
+      <TableCell className="figure whitespace-nowrap ps-2 pe-4 text-right font-medium sm:px-3 xl:px-4">
+        {transaction.inBaseCurrency ? (
+          formatCurrency(transaction.totalInBaseCurrency, baseCurrency)
+        ) : (
+          <span className="text-muted-foreground" title={leftOutNote(baseCurrency)}>
+            {formatCurrency(transaction.Total, totalCurrency)}
+          </span>
+        )}
+      </TableCell>
+      <TableCell className={cn('figure hidden whitespace-nowrap ps-3 pe-5 text-right sm:table-cell xl:ps-4', resultTone)}>
+        {result !== null ? (
+          formatSignedCurrency(result, baseCurrency)
+        ) : uncountedResult !== null ? (
+          <span className="text-muted-foreground" title={leftOutNote(baseCurrency)}>
+            {formatSignedCurrency(uncountedResult, transaction['Currency (Result)'] || totalCurrency)}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">No result</span>
+          </span>
+        )}
+      </TableCell>
+    </TableRow>
+  )
+}
+
 interface TradingActivityDashboardProps {
-  transactions?: NormalizedTransaction[]
   className?: string
 }
 
 /**
- * Trading Activity Dashboard Component
- * Shows trading metrics, heatmap, and transaction table
+ * Trading activity: summary figures, calendar, patterns and the transaction
+ * table. Render-only: every figure comes from `lib/portfolio`.
  */
-export function TradingActivityDashboard ({
-  transactions: transactionsProp,
-  className
-}: TradingActivityDashboardProps) {
-  const storeTransactions = useDashboardStore((state) => state.normalizedTransactions)
-  const transactions = transactionsProp ?? storeTransactions
-  const allTrades = useMemo(() => {
-    return transactions.filter((t) => isTradeAction(t.Action))
-  }, [transactions])
+export function TradingActivityDashboard({ className }: TradingActivityDashboardProps) {
+  const portfolio = useDashboardStore((state) => state.portfolio)
+  if (!portfolio) return <NoTradingActivity className={className} />
+  return <TradingActivity portfolio={portfolio} className={className} />
+}
 
-  // Extract available years from trades
-  const availableYears = useMemo(() => {
-    const years = new Set<number>()
-    for (const trade of allTrades) {
-      const year = getYear(trade.Time)
-      if (!isNaN(year)) {
-        years.add(year)
-      }
-    }
-    return Array.from(years).sort((a, b) => b - a) // Most recent first
-  }, [allTrades])
+function TradingActivity({ portfolio, className }: { portfolio: Portfolio; className?: string }) {
+  const { transactions, positions, baseCurrency } = portfolio
+  const allTrades = useMemo(() => datedTrades(transactions), [transactions])
+  const availableYears = useMemo(() => tradingYears(transactions), [transactions])
 
-  // Year filter state (multi-select) - default to all years
-  const [selectedYears, setSelectedYears] = useState<Set<number>>(new Set<number>())
+  // Year filter: one segmented control, "All" or a single year. Every figure,
+  // chart and the table below follow it. A year the data no longer has falls back to "All".
+  const [selectedYear, setSelectedYear] = useState<number | null>(null)
+  const activeYear = selectedYear !== null && availableYears.includes(selectedYear) ? selectedYear : null
+  const activeYearFilter = activeYear === null ? ALL_YEARS : String(activeYear)
 
-  // Sync selectedYears when availableYears changes - default to all years
-  useEffect(() => {
-    if (availableYears.length > 0) {
-      setSelectedYears((prev) => {
-        // If current selection is empty or doesn't include all available years, update to all years
-        const hasAllYears = availableYears.every(year => prev.has(year))
-        if (prev.size === 0 || !hasAllYears) {
-          return new Set(availableYears)
-        }
-        return prev
-      })
-    }
-  }, [availableYears])
-
-  // Year filter: one segmented control, "All" or a single year. It drives
-  // selectedYears, so every figure, chart and the table below follow it.
-  const [yearFilter, setYearFilter] = useState<string>('all')
-  const activeYearFilter =
-    yearFilter !== 'all' && selectedYears.size === 1 && selectedYears.has(Number(yearFilter)) ? yearFilter : 'all'
+  const [currentPage, setCurrentPage] = useState(1)
 
   const changeYearFilter = (value: string) => {
     if (value === activeYearFilter) return
-    const year = value === 'all' ? null : Number(value)
+    const year = value === ALL_YEARS ? null : Number(value)
     posthog.capture('trading_year_filter_changed', {
       action: year === null ? 'deselected' : 'selected',
-      year: year ?? Number(activeYearFilter),
+      year: year ?? activeYear
     })
 
-    setYearFilter(value)
-    setSelectedYears(year === null ? new Set(availableYears) : new Set([year]))
+    setSelectedYear(year)
+    setCurrentPage(1)
   }
 
-  // Pagination state
-  const ITEMS_PER_PAGE = 50
-  const [currentPage, setCurrentPage] = useState(1)
+  const filteredTrades = useMemo(
+    () => (activeYear === null ? allTrades : allTrades.filter((trade) => trade.when?.year === activeYear)),
+    [allTrades, activeYear]
+  )
 
-  // Filter trades by selected years
-  const filteredTrades = useMemo(() => {
-    if (selectedYears.size === 0) {
-      return allTrades
-    }
-    return allTrades.filter((trade) => {
-      const year = getYear(trade.Time)
-      return selectedYears.has(year)
-    })
-  }, [allTrades, selectedYears])
-
-  // Reset to page 1 when the year filter changes
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [selectedYears])
-
-  // Memoized sort — avoids re-sorting on every render and prevents array mutation
+  // Most recent first. Copied before sorting so the engine's array is never mutated.
   const sortedTrades = useMemo(
-    () => [...filteredTrades].sort(
-      (a, b) => new Date(b.Time).getTime() - new Date(a.Time).getTime()
-    ),
+    () => [...filteredTrades].sort((a, b) => (b.when?.sortKey ?? 0) - (a.when?.sortKey ?? 0)),
     [filteredTrades]
   )
 
-  // Pagination derived values
   const totalPages = Math.max(1, Math.ceil(sortedTrades.length / ITEMS_PER_PAGE))
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  // New data can leave fewer pages than the one being shown.
+  const page = Math.min(currentPage, totalPages)
+  const startIndex = (page - 1) * ITEMS_PER_PAGE
   const paginatedTrades = sortedTrades.slice(startIndex, startIndex + ITEMS_PER_PAGE)
-  const showingText = sortedTrades.length > 0
-    ? `Showing ${startIndex + 1}–${Math.min(startIndex + ITEMS_PER_PAGE, sortedTrades.length)} of ${sortedTrades.length} transactions`
-    : ''
+  const showingText = `Showing ${startIndex + 1}–${Math.min(startIndex + ITEMS_PER_PAGE, sortedTrades.length)} of ${sortedTrades.length} transactions`
 
-  // Calculate metrics from filtered trades
   const metrics = useMemo(
-    () => calculateTradingMetrics(filteredTrades),
-    [filteredTrades]
+    () => calculateTradingMetrics(filteredTrades, positions, baseCurrency),
+    [filteredTrades, positions, baseCurrency]
   )
 
-  const hasTrades = allTrades.length > 0
-
-  // Display data for the charts, derived from the filtered trades.
   const [selectedWeekday, setSelectedWeekday] = useState<string | null>(null)
   const weekdays = useMemo(() => {
-    const counts = new Array(7).fill(0)
-    const split = Array.from({ length: 7 }, () => ({ buys: 0, sells: 0, volume: 0 }))
-    for (const trade of filteredTrades) {
-      const day = new Date(trade.Time).getDay()
-      if (isNaN(day)) continue
-      counts[day]++
-      if (isBuyAction(trade.Action)) split[day].buys++
-      else split[day].sells++
-      split[day].volume += Math.abs(trade.totalInBaseCurrency || 0)
-    }
-    const total = counts.reduce((sum, n) => sum + n, 0)
-    const days = WEEKDAY_ORDER.filter((day) => (day >= 1 && day <= 5) || counts[day] > 0)
-    const rows: BarRow[] = days.map((day) => ({
-      id: WEEKDAY_NAMES[day].toLowerCase(),
-      label: WEEKDAY_NAMES[day],
-      value: counts[day],
-      display: String(counts[day]),
-      note: total > 0 ? `${Math.round((counts[day] / total) * 100)}% of trades` : undefined
+    const activity = weekdayActivity(filteredTrades)
+    const shown = WEEKDAY_ORDER.map((weekday) => activity[weekday]).filter(
+      (day) => !WEEKEND.has(day.weekday) || day.count > 0
+    )
+    const rows: BarRow[] = shown.map((day) => ({
+      id: day.name.toLowerCase(),
+      label: day.name,
+      value: day.count,
+      display: String(day.count),
+      note: shareOfTrades(day.count, metrics.totalTransactions)
     }))
-    const detail = new Map(days.map((day) => [WEEKDAY_NAMES[day].toLowerCase(), split[day]]))
+    const detail = new Map(shown.map((day) => [day.name.toLowerCase(), day]))
     return { rows, detail }
-  }, [filteredTrades])
+  }, [filteredTrades, metrics.totalTransactions])
 
-  const monthlyFlow = useMemo(() => {
-    const byMonth = new Map<number, { buys: number; sells: number }>()
-    let first = Infinity
-    let last = -Infinity
-    for (const trade of filteredTrades) {
-      const date = new Date(trade.Time)
-      if (isNaN(date.getTime())) continue
-      const key = date.getFullYear() * 12 + date.getMonth()
-      first = Math.min(first, key)
-      last = Math.max(last, key)
-      const entry = byMonth.get(key) ?? { buys: 0, sells: 0 }
-      const volume = Math.abs(trade.totalInBaseCurrency || 0)
-      if (isBuyAction(trade.Action)) entry.buys += volume
-      else entry.sells += volume
-      byMonth.set(key, entry)
-    }
-    if (!Number.isFinite(first)) return []
-    const months = []
-    for (let key = first; key <= last; key++) {
-      const year = Math.floor(key / 12)
-      const month = key % 12
-      const entry = byMonth.get(key) ?? { buys: 0, sells: 0 }
-      months.push({
-        id: `${year}-${month + 1}`,
-        label: monthLabel(year, month),
-        values: { buys: entry.buys, sells: entry.sells },
+  const monthlyFlow = useMemo(
+    () =>
+      monthlyVolumes(filteredTrades).map(({ monthKey, buys, sells }) => ({
+        id: monthKey,
+        label: formatMonth(monthKey),
+        values: { buys, sells },
         display: {
-          buys: formatCurrency(entry.buys, metrics.baseCurrency),
-          sells: formatCurrency(entry.sells, metrics.baseCurrency)
+          buys: formatCurrency(buys, baseCurrency),
+          sells: formatCurrency(sells, baseCurrency)
         },
-        totalDisplay: formatCurrency(entry.buys + entry.sells, metrics.baseCurrency)
-      })
-    }
-    return months
-  }, [filteredTrades, metrics.baseCurrency])
+        totalDisplay: formatCurrency(buys + sells, baseCurrency)
+      })),
+    [filteredTrades, baseCurrency]
+  )
 
   const yearItems = useMemo(
     () => [
-      { value: 'all', label: 'All' },
+      { value: ALL_YEARS, label: 'All' },
       ...availableYears.map((year) => ({ value: String(year), label: String(year) }))
     ],
     [availableYears]
   )
 
-  const header = (
-    <PageHeader
-      title="Trading activity"
-      description="Every buy and sell in your export, when you traded and how it went."
-      actions={
-        availableYears.length > 0 ? (
+  if (allTrades.length === 0) return <NoTradingActivity className={className} />
+
+  const periodLabel = activeYear === null ? 'All years' : activeYearFilter
+  const realizedTone = metrics.realizedPnL > 0 ? 'up' : metrics.realizedPnL < 0 ? 'down' : 'neutral'
+
+  return (
+    <DashboardPage className={className}>
+      <ActivityHeader
+        actions={
           <div className="max-w-full overflow-x-auto overscroll-x-contain">
             <SlidingTabs
               variant="segmented"
@@ -490,33 +306,8 @@ export function TradingActivityDashboard ({
               onValueChange={changeYearFilter}
             />
           </div>
-        ) : undefined
-      }
-    />
-  )
-
-  if (!hasTrades) {
-    return (
-      <DashboardPage className={className}>
-        {header}
-        <EmptyActivity
-          icon={<ArrowLeftRight size={20} />}
-          title="No trading activity found"
-          body="This export has no buy or sell orders. Upload a Trading 212 export that covers your trades to see them here."
-        />
-      </DashboardPage>
-    )
-  }
-
-  const periodLabel = activeYearFilter === 'all' ? 'All years' : activeYearFilter
-  const pct = (part: number) =>
-    metrics.totalTransactions > 0 ? `${Math.round((part / metrics.totalTransactions) * 100)}% of trades` : 'No trades'
-  const breakEven = metrics.sellCount - metrics.profitableTrades - metrics.losingTrades
-  const realizedTone = metrics.realizedPnL > 0 ? 'up' : metrics.realizedPnL < 0 ? 'down' : 'neutral'
-
-  return (
-    <DashboardPage className={className}>
-      {header}
+        }
+      />
 
       {filteredTrades.length === 0 ? (
         <EmptyActivity
@@ -524,7 +315,7 @@ export function TradingActivityDashboard ({
           title={`No trades in ${periodLabel}`}
           body="Nothing was bought or sold in this period. Pick another year, or show every year."
           action={
-            <Button variant="outline" onClick={() => changeYearFilter('all')}>
+            <Button variant="outline" onClick={() => changeYearFilter(ALL_YEARS)}>
               Show all years
             </Button>
           }
@@ -536,43 +327,51 @@ export function TradingActivityDashboard ({
               <KpiTile
                 label="Transactions"
                 value={<CountFigure value={metrics.totalTransactions} />}
-                sub={`Avg ${formatCurrency(metrics.averageTransactionSize, metrics.baseCurrency)} per trade`}
+                sub={`Avg ${formatCurrency(metrics.averageTransactionSize, baseCurrency)} per trade`}
               />
-              <KpiTile label="Buys" value={<CountFigure value={metrics.buyCount} />} sub={pct(metrics.buyCount)} />
-              <KpiTile label="Sells" value={<CountFigure value={metrics.sellCount} />} sub={pct(metrics.sellCount)} />
+              <KpiTile
+                label="Buys"
+                value={<CountFigure value={metrics.buyCount} />}
+                sub={shareOfTrades(metrics.buyCount, metrics.totalTransactions)}
+              />
+              <KpiTile
+                label="Sells"
+                value={<CountFigure value={metrics.sellCount} />}
+                sub={shareOfTrades(metrics.sellCount, metrics.totalTransactions)}
+              />
               <KpiTile
                 label="Win rate"
                 value={<NumberChange value={`${metrics.winRate.toFixed(1)}%`} />}
-                tone={metrics.sellCount > 0 && metrics.winRate >= 50 ? 'up' : 'neutral'}
+                tone={metrics.sellsWithResult > 0 && metrics.winRate >= 50 ? 'up' : 'neutral'}
                 sub={
-                  metrics.sellCount > 0
-                    ? `${metrics.profitableTrades}W / ${metrics.losingTrades}L${breakEven > 0 ? ` / ${breakEven} even` : ''}`
+                  metrics.sellsWithResult > 0
+                    ? `${metrics.profitableTrades}W / ${metrics.losingTrades}L${metrics.breakEvenTrades > 0 ? ` / ${metrics.breakEvenTrades} even` : ''}`
                     : 'No sells yet'
                 }
                 hint="Share of sells that closed at a profit, from the Result column of your export."
               />
               <KpiTile
                 label="Realised profit"
-                value={<MoneyFigure amount={metrics.realizedPnL} currency={metrics.baseCurrency} signed />}
+                value={<MoneyFigure amount={metrics.realizedPnL} currency={baseCurrency} signed />}
                 tone={realizedTone}
                 sub={`From ${metrics.sellCount} ${metrics.sellCount === 1 ? 'sell' : 'sells'}`}
                 hint="Sum of the Result column on sells in this period, in your base currency."
               />
               <KpiTile
                 label="Buy volume"
-                value={<MoneyFigure amount={metrics.totalBuyVolume} currency={metrics.baseCurrency} />}
+                value={<MoneyFigure amount={metrics.totalBuyVolume} currency={baseCurrency} />}
                 sub={
                   metrics.buyCount > 0
-                    ? `Avg ${formatCurrency(metrics.totalBuyVolume / metrics.buyCount, metrics.baseCurrency)} per buy`
+                    ? `Avg ${formatCurrency(metrics.averageBuySize, baseCurrency)} per buy`
                     : 'No buys'
                 }
               />
               <KpiTile
                 label="Sell volume"
-                value={<MoneyFigure amount={metrics.totalSellVolume} currency={metrics.baseCurrency} />}
+                value={<MoneyFigure amount={metrics.totalSellVolume} currency={baseCurrency} />}
                 sub={
                   metrics.sellCount > 0
-                    ? `Avg ${formatCurrency(metrics.totalSellVolume / metrics.sellCount, metrics.baseCurrency)} per sell`
+                    ? `Avg ${formatCurrency(metrics.averageSellSize, baseCurrency)} per sell`
                     : 'No sells'
                 }
               />
@@ -598,7 +397,7 @@ export function TradingActivityDashboard ({
             <Reveal>
               <TradingHeatmap
                 transactions={filteredTrades}
-                formatVolume={(amount) => formatCurrency(amount, metrics.baseCurrency)}
+                formatVolume={(amount) => formatCurrency(amount, baseCurrency)}
               />
             </Reveal>
           </Region>
@@ -626,14 +425,14 @@ export function TradingActivityDashboard ({
                           <span className="text-foreground">{detail.sells}</span> {detail.sells === 1 ? 'sell' : 'sells'}
                         </span>
                         <span>
-                          <span className="text-foreground">{formatCurrency(detail.volume, metrics.baseCurrency)}</span> traded
+                          <span className="text-foreground">{formatCurrency(detail.volume, baseCurrency)}</span> traded
                         </span>
                       </p>
                     )
                   }}
                 />
               </ChartCard>
-              <ChartCard title="Buys and sells by month" note={`Volume in ${metrics.baseCurrency}`}>
+              <ChartCard title="Buys and sells by month" note={`Volume in ${baseCurrency}`}>
                 <StackedColumns
                   series={[
                     { key: 'buys', label: 'Buys', color: 1 },
@@ -641,13 +440,13 @@ export function TradingActivityDashboard ({
                   ]}
                   data={monthlyFlow}
                   height={168}
-                  aria-label={`Buy and sell volume by month in ${metrics.baseCurrency}, ${periodLabel}`}
+                  aria-label={`Buy and sell volume by month in ${baseCurrency}, ${periodLabel}`}
                 />
                 <Legend
                   className="mt-3"
                   items={[
-                    { id: 'buys', label: 'Buys', color: 1, value: formatCurrency(metrics.totalBuyVolume, metrics.baseCurrency) },
-                    { id: 'sells', label: 'Sells', color: 6, value: formatCurrency(metrics.totalSellVolume, metrics.baseCurrency) }
+                    { id: 'buys', label: 'Buys', color: 1, value: formatCurrency(metrics.totalBuyVolume, baseCurrency) },
+                    { id: 'sells', label: 'Sells', color: 6, value: formatCurrency(metrics.totalSellVolume, baseCurrency) }
                   ]}
                 />
               </ChartCard>
@@ -656,7 +455,7 @@ export function TradingActivityDashboard ({
         </>
       )}
 
-      <TradingStatsBento transactions={storeTransactions} />
+      <TradingStatsBento transactions={transactions} />
 
       {filteredTrades.length > 0 ? (
         <Region id="activity-transactions" label="Transactions">
@@ -682,65 +481,20 @@ export function TradingActivityDashboard ({
               </TableHeader>
               <AnimatePresence mode="wait" initial={false}>
                 <motion.tbody
-                  key={currentPage}
+                  key={page}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.15 }}
                   className="[&_tr:last-child]:border-0"
                 >
-                  {paginatedTrades.map((transaction) => {
-                    const isBuy = isBuyAction(transaction.Action)
-                    const dateStr = formatDate(transaction.Time)
-                    const shares = formatShares(transaction['No. of shares'] || 0)
-                    const price = formatCurrency(
-                      transaction['Price / share'] || 0,
-                      transaction['Currency (Price / share)'] || metrics.baseCurrency
-                    )
-                    const total = formatCurrency(
-                      transaction.totalInBaseCurrency || 0,
-                      metrics.baseCurrency
-                    )
-
-                    // Show result only for sell transactions
-                    const result = transaction.Result
-                    const hasResult = !isBuy && result !== null && result !== undefined
-                    const resultTone = hasResult ? (result > 0 ? 'text-up' : result < 0 ? 'text-down' : 'text-foreground') : ''
-
-                    return (
-                      <TableRow key={transaction.ID || `${transaction.Time}-${transaction.Ticker}`}>
-                        <TableCell className="figure whitespace-nowrap ps-4 pe-2 sm:ps-5 sm:pe-3 xl:pe-4">
-                          {/* The year drops off on the narrowest phones so the four key columns fit. */}
-                          <span className="max-[359px]:hidden">{dateStr}</span>
-                          <span className="min-[360px]:hidden" title={dateStr}>
-                            {dateStr.replace(/,\s*\d{4}$/, '')}
-                          </span>
-                        </TableCell>
-                        <TableCell className="px-2 sm:px-3 xl:px-4">
-                          <ActionBadge action={transaction.Action} />
-                        </TableCell>
-                        <TableCell className="ticker whitespace-nowrap px-2 sm:px-3 xl:px-4">{transaction.Ticker || '-'}</TableCell>
-                        <TableCell className="hidden px-3 text-muted-foreground md:table-cell xl:px-4">
-                          <span className="block max-w-[6rem] truncate lg:max-w-[10rem] xl:max-w-[16rem]" title={transaction.Name || undefined}>
-                            {transaction.Name || '-'}
-                          </span>
-                        </TableCell>
-                        <TableCell className="figure hidden whitespace-nowrap px-4 text-right xl:table-cell">{shares}</TableCell>
-                        <TableCell className="figure hidden whitespace-nowrap px-3 text-right sm:table-cell xl:px-4">{price}</TableCell>
-                        <TableCell className="figure whitespace-nowrap ps-2 pe-4 text-right font-medium sm:px-3 xl:px-4">{total}</TableCell>
-                        <TableCell className={cn('figure hidden whitespace-nowrap ps-3 pe-5 text-right sm:table-cell xl:ps-4', resultTone)}>
-                          {hasResult ? (
-                            formatSignedCurrency(result, metrics.baseCurrency)
-                          ) : (
-                            <span className="text-muted-foreground">
-                              <span aria-hidden="true">—</span>
-                              <span className="sr-only">No result</span>
-                            </span>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
+                  {paginatedTrades.map((transaction) => (
+                    <TransactionRow
+                      key={transaction.ID || `${transaction.Time}-${transaction.Ticker}`}
+                      transaction={transaction}
+                      baseCurrency={baseCurrency}
+                    />
+                  ))}
                 </motion.tbody>
               </AnimatePresence>
             </Table>
@@ -748,11 +502,7 @@ export function TradingActivityDashboard ({
             {totalPages > 1 && (
               <div className="flex flex-col items-center justify-between gap-3 border-t border-border px-4 py-3 sm:flex-row sm:px-5">
                 <p className="figure text-xs font-normal text-muted-foreground">{showingText}</p>
-                <Pagination
-                  currentPage={currentPage}
-                  totalPages={totalPages}
-                  onPageChange={setCurrentPage}
-                />
+                <Pagination currentPage={page} totalPages={totalPages} onPageChange={setCurrentPage} />
               </div>
             )}
           </Tile>

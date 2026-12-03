@@ -65,14 +65,15 @@ Vizvest is a free, CSV-based analyser built only for Trading 212 Invest and Stoc
 
 What you get:
 
-- **Portfolio overview:** buy and sell volume, realised profit, dividends, currency conversion fees, deposits and allocation by holding.
+- **Portfolio overview:** buy and sell volume, realised profit, dividends, fees and taxes, deposits, withdrawals, interest and allocation by holding at cost.
 - **Realised profit per position**, taken from Trading 212's own **Result** figures.
-- **Costs:** currency conversion fees and withholding tax added up.
+- **Costs:** currency conversion fees, stamp duty and other charges added up, and withholding tax on dividends.
 - **Dividends:** by month and quarter, year over year and by stock, net of tax withheld at source.
 - **Per-stock pages** with the full buy, sell and dividend history of any holding.
 - **Trading activity:** a day-by-day heatmap, streaks, your busiest month and your win rate.
-- **Multi-currency:** every row converted to your base currency at the rate in your CSV, pence included.
-- **Partial data warnings** when sells outrun buys, a sign that your export window is too short.
+- **Multi-currency:** totals in your account currency, exactly as Trading 212 converted them, with each share's price shown in its own currency, pence included.
+- **Stock splits:** share counts restated for splits, including splits your export leaves out.
+- **Partial data warnings** when sells outrun buys or don't match the purchases in your files, a sign that your export window is too short.
 
 What it doesn't do: Vizvest has no price feed, so it does not show today's market value, unrealised gains, yield on cost or benchmark comparisons. It does not connect to your Trading 212 account. Nothing is uploaded or stored, and refreshing the page clears your data.
 
