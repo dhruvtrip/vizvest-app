@@ -15,321 +15,161 @@ import {
   TableRow
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
-import type { NormalizedTransaction, StockMetrics } from '@/types/trading212'
+import { formatCurrency, formatDay, formatMonth, formatShares, formatSignedCurrency } from '@/lib/format'
+import { getPositionPartialExplanation, getSplitExplanation } from '@/lib/data-notes'
+import { resultInBase, type Position } from '@/lib/portfolio'
+import { monthlyVolumes } from '@/lib/portfolio/metrics/trading'
 import { useDashboardStore } from '@/stores/useDashboardStore'
 import { ChartCard, KpiTile, Legend, StackedColumns } from '@/components/charts'
-import { DashboardPage, PageHeader, Region } from '@/components/features/dashboard-layout'
+import { DashboardPage, PageHeader, Region, kpiGrid } from '@/components/features/dashboard-layout'
 import { ArrowLeft, ArrowLeftRight, TriangleAlert } from '@/components/icons'
 
 const DividendSection = dynamic(
   () => import('./dividend-section').then(m => m.DividendSection),
   { ssr: false }
 )
-import { isTickerPartialData, getTickerPartialDataExplanation } from '@/lib/partial-data-detector'
-import { isBuyAction, isSellAction, isTradeAction } from '@/lib/transaction-utils'
-
-/**
- * Currency symbols for common currencies
- */
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  GBX: 'p',
-  GBP: '£',
-  EUR: '€',
-  CHF: 'CHF',
-  CAD: 'C$'
-}
-
-/**
- * Gets the currency symbol for a given currency code
- */
-function getCurrencySymbol(currency: string): string {
-  return CURRENCY_SYMBOLS[currency.toUpperCase()] || currency
-}
-
-/**
- * Formats a number as currency with symbol
- */
-function formatCurrency(amount: number, currency: string): string {
-  const symbol = getCurrencySymbol(currency)
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(Math.abs(amount))
-
-  const sign = amount < 0 ? '-' : ''
-  return `${sign}${symbol}${formatted}`
-}
-
-/**
- * Formats shares with up to 4 decimal places
- */
-function formatShares(shares: number): string {
-  return new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 4
-  }).format(shares)
-}
-
-/**
- * Formats a date string as "Dec 8, 2024"
- */
-function formatDate(dateString: string): string {
-  const date = new Date(dateString)
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  }).format(date)
-}
 
 interface StockDetailProps {
-  ticker?: string
-  transactions?: NormalizedTransaction[]
-  onBack?: () => void
   className?: string
 }
 
-/**
- * Calculates enhanced metrics for a specific ticker from transactions
- * Separates buy and sell volumes to handle partial data scenarios
- */
-function calculateMetrics(
-  transactions: NormalizedTransaction[],
-  ticker: string
-): StockMetrics {
-  // Filter transactions for this ticker
-  const tickerTransactions = transactions.filter(t => t.Ticker === ticker)
+const count = (value: number, one: string, many: string) => `${value} ${value === 1 ? one : many}`
 
-  // Get company info from first transaction
-  const firstTransaction = tickerTransactions[0]
-  const companyName = firstTransaction?.Name || ticker
-  const isin = firstTransaction?.ISIN || ''
-  const baseCurrency = firstTransaction?.detectedBaseCurrency || 'USD'
-
-  // Separate buys and sells (excluding dividends)
-  const buys = tickerTransactions.filter(t => isBuyAction(t.Action))
-  const sells = tickerTransactions.filter(t => isSellAction(t.Action))
-
-  // Calculate buy metrics
-  const buyShares = buys.reduce((sum, t) => sum + (t['No. of shares'] || 0), 0)
-  const buyVolume = buys.reduce((sum, t) => sum + Math.abs(t.totalInBaseCurrency || 0), 0)
-
-  // Calculate sell metrics
-  const sellShares = sells.reduce((sum, t) => sum + (t['No. of shares'] || 0), 0)
-  const sellVolume = sells.reduce((sum, t) => sum + Math.abs(t.totalInBaseCurrency || 0), 0)
-
-  // Calculate realized profit/loss from CSV Result column
-  const realizedResult = sells.reduce((sum, t) => sum + (t.Result || 0), 0)
-
-  // Calculate net flows (can be negative for partial data)
-  const netShareFlow = buyShares - sellShares
-  const netCashFlow = buyVolume - sellVolume
-
-  // Determine position status
-  let positionStatus: 'net-buying' | 'net-selling' | 'flat' = 'flat'
-  if (netShareFlow > 0.0001) {
-    positionStatus = 'net-buying'
-  } else if (netShareFlow < -0.0001) {
-    positionStatus = 'net-selling'
-  }
-
-  // Detect if this is partial data (selling more than buying suggests prior holdings)
-  const isPartialData = netShareFlow < -0.0001 || 
-    (sells.length > 0 && buys.length === 0)
-
-  // Get date range
-  const dates = tickerTransactions.map(t => t.Time).sort()
-  const dateRange = {
-    start: dates[0] || '',
-    end: dates[dates.length - 1] || ''
-  }
-
-  return {
-    companyName,
-    isin,
-    baseCurrency,
-    buyVolume,
-    buyShares,
-    buyTransactionCount: buys.length,
-    sellVolume,
-    sellShares,
-    sellTransactionCount: sells.length,
-    netCashFlow,
-    netShareFlow,
-    realizedResult,
-    isPartialData,
-    positionStatus,
-    dateRange
-  }
-}
-
-/**
- * Formats a date string as "Oct 2025" for chart labels
- */
-function formatMonthYear(date: Date): string {
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    year: 'numeric'
-  }).format(date)
-}
-
-interface MonthlyFlow {
-  id: string
+/** A badge in the page title whose explanation opens on hover, focus or tap. */
+function NoteBadge({
+  label,
+  explanation,
+  variant,
+  icon
+}: {
   label: string
-  buy: number
-  sell: number
+  explanation: string
+  variant: 'warning' | 'secondary'
+  icon?: React.ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <TooltipProvider delayDuration={200}>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={(event) => {
+              // A tap focuses the badge (which opens the tooltip) and then clicks it:
+              // keep it open and stop Radix from closing it on that same click.
+              event.preventDefault()
+              setOpen(true)
+            }}
+            className={cn(badgeVariants({ variant }), "relative text-xs before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-['']")}
+            aria-label={`${label}: ${explanation}`}
+          >
+            {icon}
+            {label}
+          </button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-xs">
+          {explanation}
+        </TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+}
+
+/** The two tiles that say what is held now, worded by how much the file proves. */
+function holdingTiles(position: Position) {
+  const currency = position.baseCurrency
+  const held = position.status === 'holding'
+
+  if (position.quality === 'partial') {
+    return {
+      shares: {
+        value: held ? `${formatShares(position.shares)}+` : '—',
+        sub: held ? 'At least, from this file' : 'Not known from this file',
+        hint: `${getPositionPartialExplanation(position)} The figure counts only the shares this file shows.`
+      },
+      cost: {
+        value: '—',
+        sub: 'Needs your full history',
+        hint: 'Cost basis needs every purchase of the shares you hold. This file is missing some of them.'
+      }
+    }
+  }
+
+  const perShare = held && position.costBasis !== null ? position.costBasis / position.shares : null
+  return {
+    shares: {
+      value: formatShares(position.shares),
+      sub: held ? 'Held now' : 'Fully sold',
+      hint:
+        'Shares bought minus shares sold' +
+        (position.splits.length > 0 ? ', restated for stock splits.' : '.') +
+        ' Every sale matches the profit Trading 212 reported for it, which confirms the count.'
+    },
+    cost: {
+      value: held && position.costBasis !== null ? formatCurrency(position.costBasis, currency) : '—',
+      sub: perShare !== null ? `${formatCurrency(perShare, currency)} per share` : 'Nothing held',
+      hint: 'What you paid, before fees, for the shares you still hold, at average cost: the method Trading 212 uses for its Result column.'
+    }
+  }
 }
 
 /**
- * Buy and sell volume per calendar month, from the first trade to the last,
- * with quiet months kept so the spacing reads as time.
+ * Everything the export says about one company: what is held, what was
+ * bought and sold, the profit realised, dividends and every trade.
  */
-function monthlyFlows(trades: NormalizedTransaction[]): MonthlyFlow[] {
-  if (trades.length === 0) return []
-  const byMonth = new Map<string, { buy: number; sell: number }>()
-  let first: Date | null = null
-  let last: Date | null = null
-  for (const t of trades) {
-    const date = new Date(t.Time)
-    if (Number.isNaN(date.getTime())) continue
-    const key = `${date.getFullYear()}-${date.getMonth()}`
-    const entry = byMonth.get(key) ?? { buy: 0, sell: 0 }
-    const amount = Math.abs(t.totalInBaseCurrency || 0)
-    if (isBuyAction(t.Action)) entry.buy += amount
-    else if (isSellAction(t.Action)) entry.sell += amount
-    byMonth.set(key, entry)
-    if (!first || date < first) first = date
-    if (!last || date > last) last = date
-  }
-  if (!first || !last) return []
-  const out: MonthlyFlow[] = []
-  const cursor = new Date(first.getFullYear(), first.getMonth(), 1)
-  const end = new Date(last.getFullYear(), last.getMonth(), 1)
-  while (cursor <= end && out.length < 240) {
-    const key = `${cursor.getFullYear()}-${cursor.getMonth()}`
-    const entry = byMonth.get(key) ?? { buy: 0, sell: 0 }
-    out.push({ id: key, label: formatMonthYear(cursor), buy: entry.buy, sell: entry.sell })
-    cursor.setMonth(cursor.getMonth() + 1)
-  }
-  return out
-}
+export function StockDetail({ className }: StockDetailProps) {
+  const portfolio = useDashboardStore((state) => state.portfolio)
+  const positionId = useDashboardStore((state) => state.selectedPositionId)
+  const onBack = useDashboardStore((state) => state.backToOverview)
 
-/**
- * Stock Detail Component
- * Displays comprehensive analytics for a single stock position
- */
-export function StockDetail ({
-  ticker: tickerProp,
-  transactions: transactionsProp,
-  onBack: onBackProp,
-  className
-}: StockDetailProps) {
-  const storeSelectedTicker = useDashboardStore((state) => state.selectedTicker)
-  const storeTransactions = useDashboardStore((state) => state.normalizedTransactions)
-  const storeBackToOverview = useDashboardStore((state) => state.backToOverview)
-  const partialDataWarning = useDashboardStore((state) => state.partialDataWarning)
-  const ticker = tickerProp ?? storeSelectedTicker
-  const transactions = transactionsProp ?? storeTransactions
-  const onBack = onBackProp ?? storeBackToOverview
-  const [partialOpen, setPartialOpen] = useState(false)
-
-  const metrics = useMemo(
-    () =>
-      ticker
-        ? calculateMetrics(transactions, ticker)
-        : {
-            companyName: '',
-            isin: '',
-            baseCurrency: 'USD',
-            buyVolume: 0,
-            buyShares: 0,
-            buyTransactionCount: 0,
-            sellVolume: 0,
-            sellShares: 0,
-            sellTransactionCount: 0,
-            netCashFlow: 0,
-            netShareFlow: 0,
-            realizedResult: 0,
-            isPartialData: false,
-            positionStatus: 'flat' as const,
-            dateRange: { start: '', end: '' }
-          },
-    [transactions, ticker]
+  const position = useMemo(
+    () => portfolio?.positions.find((candidate) => candidate.id === positionId) ?? null,
+    [portfolio, positionId]
   )
 
-  const isPartialDataForTicker = ticker && partialDataWarning
-    ? isTickerPartialData(ticker, partialDataWarning)
-    : false
+  /** The position's buys and sells, newest first. */
+  const trades = useMemo(() => {
+    if (!portfolio || !positionId) return []
+    return portfolio.transactions
+      .filter((transaction) => transaction.positionId === positionId)
+      .filter((transaction) => transaction.kind === 'buy' || transaction.kind === 'sell')
+      .sort((a, b) => (b.when?.sortKey ?? 0) - (a.when?.sortKey ?? 0))
+  }, [portfolio, positionId])
 
-  const partialDataExplanation = ticker && isPartialDataForTicker
-    ? getTickerPartialDataExplanation(ticker, transactions)
-    : ''
+  const flowData = useMemo(() => {
+    const currency = portfolio?.baseCurrency ?? ''
+    return monthlyVolumes(trades).map((month) => ({
+      id: month.monthKey,
+      label: formatMonth(month.monthKey),
+      values: { buy: month.buys, sell: month.sells },
+      display: { buy: formatCurrency(month.buys, currency), sell: formatCurrency(month.sells, currency) }
+    }))
+  }, [trades, portfolio])
 
-  const tableTransactions = useMemo(() => {
-    if (!ticker) return []
-    return transactions
-      .filter(t => t.Ticker === ticker)
-      .filter(t => isTradeAction(t.Action))
-      .sort((a, b) => new Date(b.Time).getTime() - new Date(a.Time).getTime())
-  }, [transactions, ticker])
+  if (!position) return null
 
-  const flows = useMemo(() => monthlyFlows(tableTransactions), [tableTransactions])
-
-  const flowData = useMemo(
-    () =>
-      flows.map((month) => ({
-        id: month.id,
-        label: month.label,
-        values: { buy: month.buy, sell: month.sell },
-        display: {
-          buy: formatCurrency(month.buy, metrics.baseCurrency),
-          sell: formatCurrency(month.sell, metrics.baseCurrency)
-        }
-      })),
-    [flows, metrics.baseCurrency]
-  )
-
-  if (!ticker) return null
-
-  const currency = metrics.baseCurrency
-  const avgBuyPrice = metrics.buyShares > 0 ? metrics.buyVolume / metrics.buyShares : null
-  const avgSellPrice = metrics.sellShares > 0 ? metrics.sellVolume / metrics.sellShares : null
-  const realizedTone = metrics.realizedResult > 0 ? 'up' : metrics.realizedResult < 0 ? 'down' : 'neutral'
-  const statusLabel =
-    metrics.positionStatus === 'net-buying'
-      ? 'Net buying in this file'
-      : metrics.positionStatus === 'net-selling'
-        ? 'Net selling in this file'
-        : 'Bought and sold the same amount'
+  const currency = position.baseCurrency
+  const avgBuyPrice = position.buyShares > 0 ? position.buyVolume / position.buyShares : null
+  const avgSellPrice = position.sellShares > 0 ? position.sellVolume / position.sellShares : null
+  const realizedTone = position.realizedResult > 0 ? 'up' : position.realizedResult < 0 ? 'down' : 'neutral'
+  const holding = holdingTiles(position)
+  const otherTickers = position.tickers.filter((ticker) => ticker !== position.ticker)
+  const showTicker = position.tickers.length > 1
+  const perShareNote = position.splits.length > 0 ? ' Shares are in today\'s units, after splits.' : ''
 
   const title = (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span className="ticker">{ticker}</span>
-      {isPartialDataForTicker && (
-        <TooltipProvider delayDuration={200}>
-          <Tooltip open={partialOpen} onOpenChange={setPartialOpen}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={(event) => {
-                  // A tap focuses the badge (which opens the tooltip) and then clicks it:
-                  // keep it open and stop Radix from closing it on that same click.
-                  event.preventDefault()
-                  setPartialOpen(true)
-                }}
-                className={cn(badgeVariants({ variant: 'warning' }), 'relative text-xs before:absolute before:-inset-y-1.5 before:inset-x-0 before:content-[\'\']')}
-                aria-label={`Partial data: ${partialDataExplanation}`}
-              >
-                <TriangleAlert size={12} strokeWidth={2} />
-                Partial data
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom" className="max-w-xs">
-              {partialDataExplanation}
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+      <span className="ticker">{position.ticker}</span>
+      {position.quality === 'partial' && (
+        <NoteBadge
+          label="Partial data"
+          explanation={getPositionPartialExplanation(position)}
+          variant="warning"
+          icon={<TriangleAlert size={12} strokeWidth={2} />}
+        />
+      )}
+      {position.splits.length > 0 && (
+        <NoteBadge label="Split adjusted" explanation={getSplitExplanation(position)} variant="secondary" />
       )}
     </span>
   )
@@ -352,66 +192,67 @@ export function StockDetail ({
         title={title}
         description={
           <>
-            <span>{metrics.companyName}</span>
-            {metrics.isin && (
-              <span className="figure hidden sm:inline"> &middot; ISIN {metrics.isin}</span>
+            <span>{position.name}</span>
+            {position.isin && (
+              <span className="figure hidden sm:inline"> &middot; ISIN {position.isin}</span>
             )}
+            {otherTickers.length > 0 && <span> &middot; also traded as {otherTickers.join(', ')}</span>}
           </>
         }
       />
 
-      {/* Position */}
       <Region label="Position" id="stock-position">
-        <div className="grid grid-cols-1 gap-3 min-[380px]:grid-cols-2 md:grid-cols-3">
+        <div className={kpiGrid}>
+          <KpiTile label="Shares held" value={holding.shares.value} sub={holding.shares.sub} hint={holding.shares.hint} />
+          <KpiTile label="Cost basis" value={holding.cost.value} sub={holding.cost.sub} hint={holding.cost.hint} />
+          <KpiTile
+            label="Realised profit"
+            tone={realizedTone}
+            value={formatSignedCurrency(position.realizedResult, currency)}
+            sub={position.sellCount > 0 ? 'Before fees' : 'Nothing sold yet'}
+            hint="The sum of the Result column Trading 212 reports on each sale, worked out at average cost, before fees."
+          />
+          <KpiTile
+            label="Dividends"
+            value={formatCurrency(position.dividendsNet, currency)}
+            sub={position.dividendCount > 0 ? `${count(position.dividendCount, 'payment', 'payments')}, after tax` : 'None received'}
+            hint="Dividends this stock paid into your account, after tax withheld at source."
+          />
           <KpiTile
             label="Buy volume"
-            value={formatCurrency(metrics.buyVolume, currency)}
-            sub={`${metrics.buyTransactionCount} ${metrics.buyTransactionCount === 1 ? 'buy' : 'buys'}, ${formatShares(metrics.buyShares)} shares`}
-            hint="Everything spent on buys of this stock in the file, in your base currency."
+            value={formatCurrency(position.buyVolume, currency)}
+            sub={`${count(position.buyCount, 'buy', 'buys')}, ${formatShares(position.buyShares)} shares`}
+            hint={`Everything paid for buys of this stock in the file, fees included.${perShareNote}`}
           />
           <KpiTile
             label="Sell volume"
-            value={formatCurrency(metrics.sellVolume, currency)}
-            sub={`${metrics.sellTransactionCount} ${metrics.sellTransactionCount === 1 ? 'sell' : 'sells'}, ${formatShares(metrics.sellShares)} shares`}
-            hint="Everything received from sells of this stock in the file, in your base currency."
-          />
-          <KpiTile
-            label="Realised P&L"
-            tone={realizedTone}
-            value={`${metrics.realizedResult >= 0 ? '+' : ''}${formatCurrency(metrics.realizedResult, currency)}`}
-            sub={metrics.sellTransactionCount > 0 ? 'From closed sells' : 'Nothing sold yet'}
-            hint="The sum of the Result column Trading 212 reports on each sell."
-          />
-          <KpiTile
-            label="Net share flow"
-            value={`${metrics.netShareFlow >= 0 ? '+' : ''}${formatShares(metrics.netShareFlow)}`}
-            sub={statusLabel}
-            hint="Shares bought minus shares sold in this file. Negative means you sold shares bought before the file starts."
+            value={formatCurrency(position.sellVolume, currency)}
+            sub={`${count(position.sellCount, 'sell', 'sells')}, ${formatShares(position.sellShares)} shares`}
+            hint={`Everything received from sells of this stock in the file, after fees.${perShareNote}`}
           />
           <KpiTile
             label="Average buy price"
             value={avgBuyPrice !== null ? formatCurrency(avgBuyPrice, currency) : '—'}
             sub="Per share bought"
-            hint="Buy volume divided by shares bought, in your base currency."
+            hint={`Buy volume divided by shares bought, in your account currency.${perShareNote}`}
           />
           <KpiTile
             label="Average sell price"
             value={avgSellPrice !== null ? formatCurrency(avgSellPrice, currency) : '—'}
             sub="Per share sold"
-            hint="Sell volume divided by shares sold, in your base currency."
+            hint={`Sell volume divided by shares sold, in your account currency.${perShareNote}`}
           />
         </div>
       </Region>
 
-      {/* Buys and sells */}
       {flowData.length > 0 && (
         <Region label="Buys and sells" id="stock-flows">
           <ChartCard
             title="Buy and sell volume by month"
             note={
-              metrics.netCashFlow >= 0
-                ? `${formatCurrency(metrics.netCashFlow, currency)} net invested`
-                : `${formatCurrency(Math.abs(metrics.netCashFlow), currency)} net taken out`
+              position.netCashFlow >= 0
+                ? `${formatCurrency(position.netCashFlow, currency)} net invested`
+                : `${formatCurrency(Math.abs(position.netCashFlow), currency)} net taken out`
             }
           >
             <StackedColumns
@@ -422,39 +263,34 @@ export function StockDetail ({
               ]}
               data={flowData}
               height={168}
-              aria-label={`Buy and sell volume by month for ${ticker}`}
+              aria-label={`Buy and sell volume by month for ${position.ticker}`}
             />
             <Legend
               className="mt-3"
               items={[
-                { id: 'buy', label: 'Buys', color: 1, value: formatCurrency(metrics.buyVolume, currency) },
-                { id: 'sell', label: 'Sells', color: 6, value: formatCurrency(metrics.sellVolume, currency) }
+                { id: 'buy', label: 'Buys', color: 1, value: formatCurrency(position.buyVolume, currency) },
+                { id: 'sell', label: 'Sells', color: 6, value: formatCurrency(position.sellVolume, currency) }
               ]}
             />
           </ChartCard>
         </Region>
       )}
 
-      {/* Dividend Income Section */}
-      <DividendSection
-        ticker={ticker}
-        transactions={transactions}
-        baseCurrency={metrics.baseCurrency}
-      />
+      <DividendSection positionId={position.id} />
 
-      {/* Transactions */}
       <Region label="Transactions" id="stock-transactions">
-        {tableTransactions.length === 0 ? (
+        {trades.length === 0 ? (
           <Tile size="sm" className="flex items-center gap-2.5 px-4">
             <ArrowLeftRight size={16} className="shrink-0 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">No buys or sells of {ticker} in this file.</p>
+            <p className="text-sm text-muted-foreground">No buys or sells of {position.ticker} in this file.</p>
           </Tile>
         ) : (
           <Tile size="flush" className="overflow-hidden">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pb-2 pt-4 sm:px-5">
               <h3 className="text-sm font-medium leading-5">Trades</h3>
               <TileNote>
-                {tableTransactions.length} {tableTransactions.length === 1 ? 'trade' : 'trades'}, newest first
+                {count(trades.length, 'trade', 'trades')}, newest first
+                {position.splits.length > 0 && '. Shares and prices are as traded, before later splits'}
               </TileNote>
             </div>
             <Table>
@@ -462,6 +298,7 @@ export function StockDetail ({
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="pe-2 ps-4 sm:pe-4 sm:ps-5" scope="col">Date</TableHead>
                   <TableHead className="px-2 sm:px-4" scope="col">Action</TableHead>
+                  {showTicker && <TableHead className="hidden px-2 sm:table-cell sm:px-4" scope="col">Ticker</TableHead>}
                   <TableHead className="hidden text-right sm:table-cell" scope="col">Shares</TableHead>
                   <TableHead className="hidden text-right md:table-cell" scope="col">Price/share</TableHead>
                   <TableHead className="pe-4 ps-2 text-right sm:px-4" scope="col">Total</TableHead>
@@ -469,34 +306,36 @@ export function StockDetail ({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {tableTransactions.map((transaction, index) => {
-                  const isBuy = isBuyAction(transaction.Action)
-                  const dateStr = formatDate(transaction.Time)
-                  const shares = formatShares(transaction['No. of shares'] || 0)
+                {trades.map((transaction, index) => {
+                  const isBuy = transaction.kind === 'buy'
+                  const shares = formatShares(transaction['No. of shares'] ?? 0)
                   const price = formatCurrency(
-                    transaction['Price / share'] || 0,
-                    transaction['Currency (Price / share)'] || metrics.baseCurrency
+                    transaction['Price / share'] ?? 0,
+                    transaction['Currency (Price / share)'] || currency
                   )
-                  const total = formatCurrency(
-                    transaction.totalInBaseCurrency || 0,
-                    metrics.baseCurrency
-                  )
-                  const result = transaction.Result
-                  const hasResult = !isBuy && typeof result === 'number' && Number.isFinite(result)
-                  const resultStr = hasResult
-                    ? `${result >= 0 ? '+' : ''}${formatCurrency(result, metrics.baseCurrency)}`
-                    : '—'
+                  // A row in another account currency is shown as exported and counted nowhere.
+                  const total = transaction.inBaseCurrency
+                    ? formatCurrency(transaction.totalInBaseCurrency, currency)
+                    : formatCurrency(transaction.Total, transaction['Currency (Total)'])
+                  const result = isBuy ? null : resultInBase(transaction)
+                  const resultStr = result !== null ? formatSignedCurrency(result, currency) : '—'
+                  const resultTone = result === null ? 'text-muted-foreground' : result > 0 ? 'text-up' : result < 0 ? 'text-down' : undefined
 
                   return (
                     <TableRow key={transaction.ID || index}>
                       <TableCell className="figure whitespace-nowrap pe-2 ps-4 text-muted-foreground sm:pe-4 sm:ps-5">
-                        {dateStr}
+                        {formatDay(transaction.when?.dayKey)}
                       </TableCell>
                       <TableCell className="px-2 sm:px-4">
                         <Badge variant={isBuy ? 'up' : 'down'} aria-label={isBuy ? 'Buy transaction' : 'Sell transaction'}>
                           {isBuy ? 'Buy' : 'Sell'}
                         </Badge>
                       </TableCell>
+                      {showTicker && (
+                        <TableCell className="ticker hidden px-2 text-muted-foreground sm:table-cell sm:px-4">
+                          {transaction.Ticker}
+                        </TableCell>
+                      )}
                       <TableCell className="figure hidden whitespace-nowrap text-right sm:table-cell" aria-label={`${shares} shares`}>
                         {shares}
                       </TableCell>
@@ -504,15 +343,15 @@ export function StockDetail ({
                         {price}
                       </TableCell>
                       <TableCell
-                        className="figure whitespace-nowrap pe-4 ps-2 text-right sm:px-4"
-                        aria-label={`Total: ${total}${hasResult ? `, result: ${resultStr}` : ''}`}
+                        className={cn(
+                          'figure whitespace-nowrap pe-4 ps-2 text-right sm:px-4',
+                          !transaction.inBaseCurrency && 'text-muted-foreground'
+                        )}
+                        aria-label={`Total: ${total}${result !== null ? `, result: ${resultStr}` : ''}`}
                       >
                         {total}
-                        {hasResult && (
-                          <span
-                            aria-hidden="true"
-                            className={cn('block text-xs sm:hidden', result > 0 && 'text-up', result < 0 && 'text-down')}
-                          >
+                        {result !== null && (
+                          <span aria-hidden="true" className={cn('block text-xs sm:hidden', resultTone)}>
                             {resultStr}
                           </span>
                         )}
@@ -520,11 +359,9 @@ export function StockDetail ({
                       <TableCell
                         className={cn(
                           'figure hidden whitespace-nowrap pe-4 ps-2 text-right sm:table-cell sm:pe-5 sm:ps-4',
-                          hasResult && result > 0 && 'text-up',
-                          hasResult && result < 0 && 'text-down',
-                          !hasResult && 'text-muted-foreground'
+                          resultTone
                         )}
-                        aria-label={hasResult ? `Result: ${resultStr}` : 'No result'}
+                        aria-label={result !== null ? `Result: ${resultStr}` : 'No result'}
                       >
                         {resultStr}
                       </TableCell>

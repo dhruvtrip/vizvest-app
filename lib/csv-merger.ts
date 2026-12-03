@@ -1,5 +1,6 @@
 import type { Trading212Transaction } from '@/types/trading212'
-import { detectBaseCurrency } from './currency-normalizer'
+import { detectBaseCurrency } from '@/lib/portfolio/normalize'
+import { parseTimestamp } from '@/lib/portfolio/time'
 
 export interface ParsedFile {
   fileName: string
@@ -22,10 +23,12 @@ export interface MergeResult {
 }
 
 /**
- * Produces a stable key used to detect duplicate transactions across CSV
- * exports. Trading 212 emits a unique `ID` on newer exports; older or
- * partial exports may omit it, so we fall back to a composite of the
- * fields that together identify a single transaction.
+ * A key that is the same for the same transaction in two exports.
+ *
+ * Trading 212 gives most rows a unique `ID`. Rows without one (some dividend
+ * rows, older exports) are identified by the fields that describe them. The
+ * time is normalised first, because exports write the same instant as
+ * `2024-09-08 01:01:57` or `2024-09-08 01:01:57+00:00`.
  */
 export function dedupeKey(transaction: Trading212Transaction): string {
   const id = transaction.ID
@@ -34,7 +37,7 @@ export function dedupeKey(transaction: Trading212Transaction): string {
   }
 
   const parts = [
-    transaction.Time ?? '',
+    parseTimestamp(transaction.Time)?.iso ?? transaction.Time ?? '',
     transaction.Action ?? '',
     transaction.Ticker ?? '',
     transaction['No. of shares'] ?? '',
@@ -45,14 +48,23 @@ export function dedupeKey(transaction: Trading212Transaction): string {
 }
 
 /**
- * Merges multiple parsed Trading 212 CSVs into a single transaction list,
- * removing duplicates (first occurrence wins) and reporting which base
- * currency each file used so the caller can prompt the user if they disagree.
+ * Merges several Trading 212 exports into one list without double counting.
+ *
+ * - A row with an `ID` is kept once, however many times it appears.
+ * - A row without an `ID` is a duplicate only of the same row in another
+ *   file. Two identical ID-less rows inside one file are two real
+ *   transactions (two equal dividend payments in the same second, say), so
+ *   the merged list keeps as many as the file that has the most.
+ *
+ * Also reports each file's base currency, so the caller can ask the user
+ * which one to keep when they disagree.
  */
 export function mergeAndDedupe(files: ParsedFile[]): MergeResult {
-  const seen = new Map<string, Trading212Transaction>()
+  const merged: Trading212Transaction[] = []
+  const seenIds = new Set<string>()
+  /** ID-less key → how many of it the merged list already holds. */
+  const kept = new Map<string, number>()
   const perFileBaseCurrencies: PerFileBaseCurrency[] = []
-  let duplicatesRemoved = 0
   let totalRowsBeforeDedupe = 0
 
   for (const file of files) {
@@ -61,28 +73,31 @@ export function mergeAndDedupe(files: ParsedFile[]): MergeResult {
       baseCurrency: detectBaseCurrency(file.data),
       rowCount: file.data.length
     })
-
     totalRowsBeforeDedupe += file.data.length
 
+    const inThisFile = new Map<string, number>()
     for (const transaction of file.data) {
       const key = dedupeKey(transaction)
-      if (seen.has(key)) {
-        duplicatesRemoved++
+      if (key.startsWith('id:')) {
+        if (seenIds.has(key)) continue
+        seenIds.add(key)
+        merged.push(transaction)
         continue
       }
-      seen.set(key, transaction)
+      const occurrence = (inThisFile.get(key) ?? 0) + 1
+      inThisFile.set(key, occurrence)
+      if (occurrence > (kept.get(key) ?? 0)) {
+        kept.set(key, occurrence)
+        merged.push(transaction)
+      }
     }
   }
 
-  const uniqueBaseCurrencies = [
-    ...new Set(perFileBaseCurrencies.map(x => x.baseCurrency))
-  ]
-
   return {
-    merged: Array.from(seen.values()),
-    duplicatesRemoved,
+    merged,
+    duplicatesRemoved: totalRowsBeforeDedupe - merged.length,
     perFileBaseCurrencies,
-    uniqueBaseCurrencies,
+    uniqueBaseCurrencies: [...new Set(perFileBaseCurrencies.map((file) => file.baseCurrency))],
     fileCount: files.length,
     totalRowsBeforeDedupe
   }

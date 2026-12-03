@@ -1,0 +1,133 @@
+import type { FeeEntry, NormalizedTransaction, Trading212Transaction } from '@/types/trading212'
+import { classifyAction } from '@/lib/transaction-utils'
+import { parseTimestamp } from './time'
+
+export const DEFAULT_BASE_CURRENCY = 'USD'
+
+const upper = (value: unknown): string => (typeof value === 'string' ? value.trim().toUpperCase() : '')
+
+/**
+ * The account's base currency: the most common `Currency (Total)`.
+ * Ties go to the currency seen first, so the answer never depends on Map order.
+ */
+export function detectBaseCurrency(transactions: Trading212Transaction[]): string {
+  const counts = new Map<string, number>()
+  for (const transaction of transactions ?? []) {
+    const currency = upper(transaction['Currency (Total)'])
+    if (currency) counts.set(currency, (counts.get(currency) ?? 0) + 1)
+  }
+  let best = DEFAULT_BASE_CURRENCY
+  let bestCount = 0
+  for (const [currency, count] of counts) {
+    if (count > bestCount) {
+      best = currency
+      bestCount = count
+    }
+  }
+  return best
+}
+
+/** How many rows use each `Currency (Total)`. */
+export function getCurrencySummary(transactions: Trading212Transaction[]): Record<string, number> {
+  const summary: Record<string, number> = {}
+  for (const transaction of transactions ?? []) {
+    const currency = upper(transaction['Currency (Total)'])
+    if (currency) summary[currency] = (summary[currency] ?? 0) + 1
+  }
+  return summary
+}
+
+/** The row's fee columns. Rows built without the CSV parser fall back to the conversion fee field. */
+export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
+  if (transaction.fees) return transaction.fees
+  const fee = transaction['Currency conversion fee']
+  if (typeof fee !== 'number' || fee === 0) return []
+  return [{
+    name: 'Currency conversion fee',
+    amount: Math.abs(fee),
+    currency: upper(transaction['Currency (Currency conversion fee)'])
+  }]
+}
+
+/**
+ * Withholding tax on a dividend row, in the base currency.
+ *
+ * Newer exports state it in the base currency. Older ones state it in the
+ * share's currency, and the row's `Exchange rate` follows a different
+ * convention from trade rows. So the factor is taken from the row itself:
+ * the net amount received in base currency (`Total`) over the net amount in
+ * the share's currency (`shares × price`). Returns null when the row does not
+ * hold enough to do that.
+ */
+export function withholdingTaxInBase(transaction: Trading212Transaction, baseCurrency: string): number | null {
+  const tax = transaction['Withholding tax']
+  if (typeof tax !== 'number' || tax === 0) return 0
+
+  const taxCurrency = upper(transaction['Currency (Withholding tax)'])
+  if (taxCurrency === '' || taxCurrency === baseCurrency) return Math.abs(tax)
+
+  const shares = transaction['No. of shares']
+  const price = transaction['Price / share']
+  const priceCurrency = upper(transaction['Currency (Price / share)'])
+  const inShareCurrency = typeof shares === 'number' && typeof price === 'number' ? shares * price : 0
+  const rowIsInBase = upper(transaction['Currency (Total)']) === baseCurrency
+  if (priceCurrency !== taxCurrency || !(inShareCurrency > 0) || !rowIsInBase || !(transaction.Total > 0)) {
+    return null
+  }
+  return Math.abs(tax) * (transaction.Total / inShareCurrency)
+}
+
+function positionIdOf(transaction: Trading212Transaction): string | null {
+  const isin = typeof transaction.ISIN === 'string' ? transaction.ISIN.trim() : ''
+  if (isin) return isin
+  const ticker = typeof transaction.Ticker === 'string' ? transaction.Ticker.trim() : ''
+  return ticker ? `ticker:${ticker}` : null
+}
+
+/**
+ * Classifies every row and expresses it in the base currency.
+ * Rows in another account currency are kept but flagged, and count for nothing
+ * in money terms: the export has no rate that would convert them exactly.
+ */
+export function normalizeTransactions(
+  transactions: Trading212Transaction[],
+  baseCurrency: string
+): NormalizedTransaction[] {
+  return transactions.map((transaction) => {
+    const kind = classifyAction(transaction.Action)
+    const rowCurrency = upper(transaction['Currency (Total)'])
+    const inBaseCurrency = rowCurrency === baseCurrency
+    const shares = transaction['No. of shares']
+
+    let feesInBaseCurrency = 0
+    for (const fee of feesOf(transaction)) {
+      if ((fee.currency || rowCurrency) === baseCurrency) feesInBaseCurrency += fee.amount
+    }
+
+    return {
+      ...transaction,
+      kind,
+      when: parseTimestamp(transaction.Time),
+      detectedBaseCurrency: baseCurrency,
+      inBaseCurrency,
+      totalInBaseCurrency: inBaseCurrency && typeof transaction.Total === 'number' ? transaction.Total : 0,
+      positionId: kind === 'buy' || kind === 'sell' || kind === 'dividend' || kind === 'split-close' || kind === 'split-open'
+        ? positionIdOf(transaction)
+        : null,
+      feesInBaseCurrency,
+      withholdingTaxInBaseCurrency: kind === 'dividend' ? withholdingTaxInBase(transaction, baseCurrency) : 0,
+      adjustedShares: typeof shares === 'number' ? shares : 0
+    }
+  })
+}
+
+/**
+ * A sell's Result in the base currency, or null when the row has none or
+ * states it in another currency.
+ */
+export function resultInBase(transaction: NormalizedTransaction): number | null {
+  if (typeof transaction.Result !== 'number') return null
+  const currency = upper(transaction['Currency (Result)'])
+  if (currency === '' ? !transaction.inBaseCurrency : currency !== transaction.detectedBaseCurrency) return null
+  return transaction.Result
+}

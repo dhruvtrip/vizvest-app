@@ -20,32 +20,60 @@ Always use plan mode even if the user forgets. You must always ask clarifying qu
 
 ### Data Flow
 
-1. **CSV Upload** (`components/features/csv-upload.tsx`) — user drops a Trading 212 CSV; PapaParse parses it, then `lib/csv-validator.ts` validates columns and rows
-2. **Store hydration** — on success, `useDashboardStore.handleDataParsed()` is called, which stores raw transactions and immediately triggers `normalizeTransactions()`
-3. **Currency normalization** (`lib/currency-normalizer.ts`) — detects the user's base currency (most frequent `Currency (Total)` value), converts all transaction totals to that currency using the per-row exchange rate already in the CSV
-4. **Partial data detection** (`lib/partial-data-detector.ts`) — flags cases where sell transactions exceed buy history (common when users only export recent history)
-5. **Dashboard render** (`app/dashboard/page.tsx`) — reads from the Zustand store; conditionally shows `CSVUpload`, `PortfolioOverview`, `PortfolioMetrics`, `StockDetail`, `DividendsDashboard`, or `TradingActivityDashboard` based on store state flags
+1. **CSV Upload** (`components/features/csv-upload.tsx`) — user drops one or more Trading 212 CSVs; PapaParse reads every cell as text (`PAPA_OPTIONS`, never `dynamicTyping`), then `lib/portfolio/parse.ts` converts and validates each row. Several files are merged by `lib/csv-merger.ts`
+2. **Store hydration** — `useDashboardStore.handleDataParsed()` / `commitMerge()` store the raw rows and call `normalizeTransactions()`
+3. **Portfolio build** (`lib/portfolio/index.ts`, `buildPortfolio`) — the only place figures are calculated. It detects the base currency, normalises rows, replays the share ledger and returns a `Portfolio` (`transactions`, `positions`, `quality`, `dateRange`)
+4. **Views** (`app/dashboard/page.tsx`) — components read `store.portfolio` and the functions in `lib/portfolio/metrics/`; they format, they do not calculate
+
+### Calculation Engine (`lib/portfolio/`)
+
+Pure TypeScript, no React. **All money, share and date maths lives here; components must not add their own.**
+
+| File | Role |
+|------|------|
+| `parse.ts` | Header mapping (`Time (UTC)`, `Total (EUR)` styles), explicit number parsing, fee columns found by name |
+| `time.ts` | Timestamps as UTC wall-clock values (`dayKey`, `monthKey`, `weekday`, `sortKey`). Never build a `Date` from a transaction or use local-time getters |
+| `normalize.ts` | Base currency, row classification, fees and withholding tax in base currency |
+| `ledger.ts` | Average-cost ledger per listing (ISIN + price currency), checked against Trading 212's `Result`; applies and infers stock splits |
+| `positions.ts` | One position per company (ISIN), across tickers and listings |
+| `metrics/` | `overview.ts`, `trading.ts`, `dividends.ts`: every figure the views show |
+
+Rules the engine encodes (verified against real exports, see `scripts/verify/`):
+
+- Trade rows: `Total = shares × price ÷ rate ± fees`, already in the account currency. Rows whose `Currency (Total)` is not the base currency are **excluded and reported**, never converted (the file has no rate between account currencies)
+- `Result` is Trading 212's average-cost profit before fees: `Result = (Total + fees) − shares × average cost`. Every sell is replayed against it (tolerance `RESULT_TOLERANCE`)
+- Stock splits are often missing from exports. A split is applied only when the price jumps by a standard ratio between two trades **and** it makes every sell of the listing match `Result`; otherwise the position is `partial` and its cost basis is not shown
+- Dividend rows: `Total` and `Price / share` are net of withholding tax; tax in the share's currency is converted with the row's own factor `Total ÷ (shares × price)`
+- Fees are every column whose name contains fee, tax, duty or levy, except `Withholding tax`
+- User-facing wording about data limits (partial history, splits, excluded rows) lives in `lib/data-notes.ts`; number and date formatting in `lib/format.ts` (dates always formatted in UTC)
+
+### Verification
+
+- Unit tests use synthetic exports built with `lib/portfolio/__fixtures__/csv.ts`. Real exports contain personal data and must never be committed
+- `scripts/verify/reference.py` is an independent Python calculation of every displayed figure (exact fractions). `scripts/verify/parity.test.ts` compares it with the engine field by field:
+  `VIZVEST_VERIFY_CSVS="a.csv;b.csv,c.csv" npx vitest run scripts/verify` (`;` between datasets, `,` between files merged together). Run it after any change to `lib/portfolio/` and change the reference in the same commit when a rule changes
+- Tests must pass identically under `TZ=UTC`, `TZ=America/Los_Angeles` and `TZ=Asia/Tokyo`
 
 ### State Management
 
-Single Zustand store at `stores/useDashboardStore.ts`. Key flags that drive which view renders:
+Single Zustand store at `stores/useDashboardStore.ts`. Key state that drives which view renders:
 
-| Flag | Effect |
+| State | Effect |
 |------|--------|
 | `showUpload` | Shows `CSVUpload` (true until data loaded) |
-| `normalizedTransactions.length > 0` | Unlocks dashboard views |
-| `selectedTicker` | Shows `StockDetail` |
+| `portfolio` / `normalizedTransactions.length > 0` | Unlocks dashboard views |
+| `selectedPositionId` | Shows `StockDetail` for that `Position.id` (an ISIN, or `ticker:<TICKER>`) |
 | `showDividendsDashboard` | Shows `DividendsDashboard` |
 | `showTradingActivityDashboard` | Shows `TradingActivityDashboard` |
 
-Navigation between dashboard views goes through `store.navigate(view)` and `store.setSelectedTicker()`.
+Navigation between dashboard views goes through `store.navigate(view)` and `store.setSelectedPositionId()`.
 
-### Key Types (`types/trading212.ts`)
+### Key Types
 
-- `Trading212Transaction` — raw CSV row shape (Action, Time, Ticker, Total, etc.)
-- `NormalizedTransaction` — extends raw with `totalInBaseCurrency` and `detectedBaseCurrency`
-- `StockPosition` / `StockMetrics` — aggregated per-ticker data used by dashboard components
-- `PartialDataWarning` — emitted when CSV appears to be a partial export
+- `Trading212Transaction` (`types/trading212.ts`) — parsed CSV row (Action, Time, Ticker, Total, `fees`, …)
+- `NormalizedTransaction` — adds `kind`, `when`, `positionId`, `inBaseCurrency`, `totalInBaseCurrency`, `feesInBaseCurrency`, `withholdingTaxInBaseCurrency`, `adjustedShares`
+- `Portfolio`, `Position`, `Listing`, `StockSplit`, `DataQuality` (`lib/portfolio/types.ts`)
+- `PartialDataWarning` — which positions have history missing from the upload
 
 ### Pages & Routing
 

@@ -11,290 +11,151 @@ import {
   TableRow
 } from '@/components/ui/table'
 import { Tile, TileNote } from '@/components/ui/tile'
-import type { NormalizedTransaction } from '@/types/trading212'
-import { isDividendAction } from '@/lib/transaction-utils'
+import { cn } from '@/lib/utils'
+import { formatCurrency, formatDay, formatMonth, formatSignedCurrency } from '@/lib/format'
+import {
+  dividendsByPeriod,
+  summarizeDividends,
+  type DividendPeriodTotal
+} from '@/lib/portfolio/metrics/dividends'
+import { useDashboardStore } from '@/stores/useDashboardStore'
 import { ChartCard, ColumnPlot, KpiTile, type ColumnDatum } from '@/components/charts'
 import { Region, kpiGrid } from '@/components/features/dashboard-layout'
 import { HandCoins } from '@/components/icons'
 
-/**
- * Currency symbols for common currencies
- */
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  USD: '$',
-  GBX: 'p',
-  GBP: '£',
-  EUR: '€',
-  CHF: 'CHF',
-  CAD: 'C$'
+const NO_VALUE = '—'
+const CHART_HEIGHT = 152
+/** A single month is a figure, not a trend, so the chart needs at least two. */
+const MIN_MONTHS_FOR_CHART = 2
+
+/* Presentation helpers shared with the dividends dashboard. */
+
+export function paymentCountLabel(count: number): string {
+  return `${count} ${count === 1 ? 'payment' : 'payments'}`
 }
 
-/**
- * Gets the currency symbol for a given currency code
- */
-function getCurrencySymbol(currency: string): string {
-  return CURRENCY_SYMBOLS[currency.toUpperCase()] || currency
+/** The period with the highest net income; the earliest one on a tie. */
+export function highestPeriod(periods: DividendPeriodTotal[]): DividendPeriodTotal | null {
+  return periods.reduce<DividendPeriodTotal | null>(
+    (best, period) => (!best || period.amount > best.amount ? period : best),
+    null
+  )
 }
 
-/**
- * Formats a number as currency with symbol
- */
-function formatCurrency(amount: number, currency: string): string {
-  const symbol = getCurrencySymbol(currency)
-  const formatted = new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  }).format(Math.abs(amount))
-
-  const sign = amount < 0 ? '-' : ''
-  return `${sign}${symbol}${formatted}`
+/** Chart columns for the engine's period totals. */
+export function toPeriodColumns(
+  periods: DividendPeriodTotal[],
+  labelOf: (key: string) => string,
+  currency: string
+): ColumnDatum[] {
+  return periods.map((period) => ({
+    id: period.key,
+    label: labelOf(period.key),
+    value: period.amount,
+    display: formatCurrency(period.amount, currency),
+    note: paymentCountLabel(period.paymentCount)
+  }))
 }
 
-/**
- * Formats a date string as "Dec 8, 2024"
- */
-function formatDate(dateString: string): string {
-  const date = new Date(dateString)
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  }).format(date)
-}
-
-/**
- * Formats a date string as "MMM YYYY" for chart labels
- */
-function formatMonthYear(dateString: string): string {
-  const date = new Date(dateString)
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    year: 'numeric'
-  }).format(date)
+/** Says that some withholding tax is missing from the figures. Renders nothing when all of it is counted. */
+export function UnconvertedTaxNote({ rows, className }: { rows: number; className?: string }) {
+  if (rows <= 0) return null
+  return (
+    <TileNote className={className}>
+      Withholding tax on {paymentCountLabel(rows)} is in a currency this file cannot convert, and is not included.
+    </TileNote>
+  )
 }
 
 interface DividendSectionProps {
-  ticker: string
-  transactions: NormalizedTransaction[]
-  baseCurrency: string
+  /** `Position.id` of the stock. */
+  positionId: string
   className?: string
 }
 
-interface DividendMetrics {
-  totalGross: number
-  totalTax: number
-  totalNet: number
-  paymentCount: number
-}
+/** Dividend income of one position. */
+export function DividendSection({ positionId, className }: DividendSectionProps) {
+  const portfolio = useDashboardStore((state) => state.portfolio)
 
-interface DividendTransaction {
-  date: string
-  gross: number
-  tax: number
-  net: number
-}
+  const dividends = useMemo(() => {
+    const position = portfolio?.positions.find((candidate) => candidate.id === positionId)
+    if (!portfolio || !position) return null
 
-interface ChartDataPoint {
-  month: string
-  amount: number
-}
-
-/**
- * Converts a withholding tax amount to base currency.
- * T212 exchange rate = stock currency per base currency (e.g. 1.175 means 1 EUR = 1.175 USD),
- * so divide to convert from stock currency to base currency.
- */
-function convertTaxToBaseCurrency(
-  taxAmount: number | undefined,
-  exchangeRate: number | undefined
-): number {
-  const value = taxAmount || 0
-  const rate = exchangeRate || 1
-  return value / rate
-}
-
-/**
- * Calculates dividend metrics for a specific ticker
- */
-function calculateDividendMetrics(
-  transactions: NormalizedTransaction[],
-  ticker: string
-): { metrics: DividendMetrics; dividends: DividendTransaction[] } {
-  // Filter dividend transactions for this ticker (Action contains 'Dividend')
-  const dividendTransactions = transactions.filter(
-    t => t.Ticker === ticker && isDividendAction(t.Action)
-  )
-
-  // Process each dividend
-  // T212's Total for dividends is the NET amount received, already in base currency.
-  // Withholding tax is in the stock's native currency and needs conversion.
-  const dividends: DividendTransaction[] = dividendTransactions.map(t => {
-    const net = Math.abs(t.totalInBaseCurrency || 0)
-    const tax = convertTaxToBaseCurrency(t['Withholding tax'], t['Exchange rate'])
+    const summary = summarizeDividends(portfolio.transactions, portfolio.positions, positionId)
+    const months = dividendsByPeriod(summary.payments, 'month')
     return {
-      date: t.Time,
-      gross: net + tax,
-      tax,
-      net
+      ticker: position.ticker,
+      baseCurrency: portfolio.baseCurrency,
+      summary,
+      newestFirst: [...summary.payments].reverse(),
+      monthColumns: toPeriodColumns(months, formatMonth, portfolio.baseCurrency),
+      bestMonth: highestPeriod(months)
     }
-  })
+  }, [portfolio, positionId])
 
-  // Sort by date descending
-  dividends.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+  if (!dividends) return null
 
-  // Calculate totals
-  const metrics: DividendMetrics = {
-    totalGross: dividends.reduce((sum, d) => sum + d.gross, 0),
-    totalTax: dividends.reduce((sum, d) => sum + d.tax, 0),
-    totalNet: dividends.reduce((sum, d) => sum + d.net, 0),
-    paymentCount: dividends.length
-  }
-
-  return { metrics, dividends }
-}
-
-/**
- * Prepares chart data by grouping dividends by month
- */
-function prepareChartData(dividends: DividendTransaction[]): ChartDataPoint[] {
-  if (dividends.length === 0) return []
-
-  // Group by month
-  const monthlyData = new Map<string, number>()
-
-  for (const dividend of dividends) {
-    const monthKey = formatMonthYear(dividend.date)
-    monthlyData.set(monthKey, (monthlyData.get(monthKey) || 0) + dividend.net)
-  }
-
-  // Convert to array and sort chronologically
-  const chartData: ChartDataPoint[] = []
-  const sortedDividends = [...dividends].sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-  )
-
-  const seenMonths = new Set<string>()
-  for (const dividend of sortedDividends) {
-    const monthKey = formatMonthYear(dividend.date)
-    if (!seenMonths.has(monthKey)) {
-      seenMonths.add(monthKey)
-      chartData.push({
-        month: monthKey,
-        amount: monthlyData.get(monthKey) || 0
-      })
-    }
-  }
-
-  return chartData
-}
-
-/**
- * Dividend Section Component
- * Displays dividend income analytics for a single stock
- */
-export function DividendSection({
-  ticker,
-  transactions,
-  baseCurrency,
-  className
-}: DividendSectionProps) {
-  // Calculate dividend metrics
-  const { metrics, dividends } = useMemo(
-    () => calculateDividendMetrics(transactions, ticker),
-    [transactions, ticker]
-  )
-
-  // Prepare chart data
-  const chartData = useMemo(
-    () => prepareChartData(dividends),
-    [dividends]
-  )
-
-  const hasDividends = dividends.length > 0
-
-  // Column data for the monthly chart, with the number of payments in each month.
-  const monthColumns: ColumnDatum[] = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const dividend of dividends) {
-      const key = formatMonthYear(dividend.date)
-      counts.set(key, (counts.get(key) || 0) + 1)
-    }
-    return chartData.map((point) => {
-      const count = counts.get(point.month) || 0
-      return {
-        id: point.month,
-        label: point.month,
-        value: point.amount,
-        display: formatCurrency(point.amount, baseCurrency),
-        note: `${count} ${count === 1 ? 'payment' : 'payments'}`
-      }
-    })
-  }, [chartData, dividends, baseCurrency])
-
-  const bestMonth = useMemo(
-    () => chartData.reduce<ChartDataPoint | null>((best, point) => (!best || point.amount > best.amount ? point : best), null),
-    [chartData]
-  )
+  const { ticker, baseCurrency, summary, newestFirst, monthColumns, bestMonth } = dividends
+  const totalNet = formatCurrency(summary.totalNet, baseCurrency)
 
   return (
     <Region label="Dividends" id="dividend-heading" className={className}>
-      {!hasDividends ? (
+      {summary.paymentCount === 0 ? (
         <Tile size="sm" className="flex items-center gap-2.5 px-4">
           <HandCoins size={16} className="shrink-0 text-muted-foreground" />
           <p className="text-sm text-muted-foreground">{ticker} paid no dividends in this file.</p>
         </Tile>
       ) : (
         <div className="space-y-3">
-          {/* Summary */}
           <div className={kpiGrid}>
             <KpiTile
               label="Gross dividends"
-              value={<AnimatedCurrency amount={metrics.totalGross} currency={baseCurrency} formatFn={formatCurrency} />}
+              value={<AnimatedCurrency amount={summary.totalGross} currency={baseCurrency} formatFn={formatCurrency} />}
               sub="Before withholding tax"
             />
             <KpiTile
               label="Withholding tax"
-              value={<AnimatedCurrency amount={metrics.totalTax} currency={baseCurrency} formatFn={formatCurrency} />}
+              value={<AnimatedCurrency amount={summary.totalTax} currency={baseCurrency} formatFn={formatCurrency} />}
               sub="Taken at source"
             />
             <KpiTile
               label="Net dividends"
-              tone="up"
+              tone={summary.totalNet < 0 ? 'down' : 'up'}
               value={
-                <AnimatedCurrency
-                  amount={metrics.totalNet}
-                  currency={baseCurrency}
-                  formatFn={(amount, currency) => `+${formatCurrency(amount, currency)}`}
-                />
+                <AnimatedCurrency amount={summary.totalNet} currency={baseCurrency} formatFn={formatSignedCurrency} />
               }
               sub="Paid into your account"
             />
             <KpiTile
               label="Payments"
-              value={<AnimatedCount value={metrics.paymentCount} />}
-              sub={metrics.paymentCount === 1 ? 'One payment' : `Average ${formatCurrency(metrics.totalNet / metrics.paymentCount, baseCurrency)} net`}
+              value={<AnimatedCount value={summary.paymentCount} />}
+              sub={
+                summary.paymentCount === 1
+                  ? 'One payment'
+                  : `Average ${formatCurrency(summary.totalNet / summary.paymentCount, baseCurrency)} net`
+              }
             />
           </div>
 
-          {/* Dividends by month */}
-          {chartData.length > 1 && (
+          {monthColumns.length >= MIN_MONTHS_FOR_CHART && (
             <ChartCard
               title="Dividends by month"
               color={2}
-              note={`${formatCurrency(metrics.totalNet, baseCurrency)} net`}
-              footnote={bestMonth ? `Darkest column: the best month, ${bestMonth.month}.` : undefined}
+              note={`${totalNet} net`}
+              footnote={bestMonth ? `Darkest column: the best month, ${formatMonth(bestMonth.key)}.` : undefined}
             >
               <ColumnPlot
                 data={monthColumns}
                 color={2}
-                height={152}
-                emphasize={(d) => d.id === bestMonth?.month}
-                aria-label={`Net dividends by month for ${ticker}. Total net dividends: ${formatCurrency(metrics.totalNet, baseCurrency)}`}
+                height={CHART_HEIGHT}
+                // A month can net out below zero when a dividend adjustment lands in it.
+                signed={monthColumns.some((column) => column.value < 0)}
+                emphasize={(column) => column.id === bestMonth?.key}
+                aria-label={`Net dividends by month for ${ticker}. Total net dividends: ${totalNet}`}
               />
             </ChartCard>
           )}
 
-          {/* Payments */}
           <Tile size="flush" className="overflow-hidden">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 pb-2 pt-4 sm:px-5">
               <h3 className="text-sm font-medium leading-5">Payments</h3>
@@ -310,16 +171,16 @@ export function DividendSection({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {dividends.map((dividend, index) => {
-                  const dateStr = formatDate(dividend.date)
-                  const gross = formatCurrency(dividend.gross, baseCurrency)
-                  const tax = dividend.tax > 0 ? formatCurrency(dividend.tax, baseCurrency) : '—'
-                  const net = formatCurrency(dividend.net, baseCurrency)
+                {newestFirst.map((payment, index) => {
+                  const gross = formatCurrency(payment.gross, baseCurrency)
+                  const tax = payment.tax > 0 ? formatCurrency(payment.tax, baseCurrency) : NO_VALUE
+                  const net = formatSignedCurrency(payment.net, baseCurrency)
 
                   return (
-                    <TableRow key={`${dividend.date}-${index}`}>
+                    // Two payments can share a timestamp, so the position in the list completes the key.
+                    <TableRow key={`${payment.sortKey}-${index}`}>
                       <TableCell className="figure whitespace-nowrap pe-2 ps-4 text-muted-foreground sm:pe-4 sm:ps-5">
-                        {dateStr}
+                        {formatDay(payment.day)}
                       </TableCell>
                       <TableCell className="figure hidden whitespace-nowrap text-right sm:table-cell" aria-label={`Gross dividend: ${gross}`}>
                         {gross}
@@ -327,14 +188,21 @@ export function DividendSection({
                       <TableCell className="figure whitespace-nowrap px-2 text-right text-muted-foreground sm:px-4" aria-label={`Withholding tax: ${tax}`}>
                         {tax}
                       </TableCell>
-                      <TableCell className="figure whitespace-nowrap pe-4 ps-2 text-right font-medium text-up sm:pe-5 sm:ps-4" aria-label={`Net dividend: ${net}`}>
-                        +{net}
+                      <TableCell
+                        className={cn(
+                          'figure whitespace-nowrap pe-4 ps-2 text-right font-medium sm:pe-5 sm:ps-4',
+                          payment.net < 0 ? 'text-down' : 'text-up'
+                        )}
+                        aria-label={`Net dividend: ${net}`}
+                      >
+                        {net}
                       </TableCell>
                     </TableRow>
                   )
                 })}
               </TableBody>
             </Table>
+            <UnconvertedTaxNote rows={summary.unconvertedTaxRows} className="border-t px-4 py-3 sm:px-5" />
           </Tile>
         </div>
       )}

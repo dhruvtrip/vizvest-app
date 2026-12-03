@@ -4,30 +4,19 @@ import { useMemo } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Calendar } from '@/components/icons'
 import { cn } from '@/lib/utils'
+import { formatDay } from '@/lib/format'
 import { useDashboardStore } from '@/stores/useDashboardStore'
-
-const dateFormatter = new Intl.DateTimeFormat('en-US', {
-  month: 'short',
-  day: 'numeric',
-  year: 'numeric'
-})
 
 /** Date range covered by the loaded transactions, or null before data loads. */
 function useFormattedRange () {
-  const normalizedTransactions = useDashboardStore((state) => state.normalizedTransactions)
+  const dateRange = useDashboardStore((state) => state.portfolio?.dateRange)
 
   return useMemo(() => {
-    if (normalizedTransactions.length === 0) return null
-    const dates = normalizedTransactions
-      .map((t) => new Date(t.Time).getTime())
-      .filter((ts) => Number.isFinite(ts))
-    if (dates.length === 0) return null
-    const min = Math.min(...dates)
-    const max = Math.max(...dates)
-    const minStr = dateFormatter.format(new Date(min))
-    const maxStr = dateFormatter.format(new Date(max))
-    return min === max ? minStr : `${minStr} – ${maxStr}`
-  }, [normalizedTransactions])
+    if (!dateRange?.start) return null
+    const start = formatDay(dateRange.start)
+    const end = formatDay(dateRange.end)
+    return start === end ? start : `${start} – ${end}`
+  }, [dateRange])
 }
 
 /**

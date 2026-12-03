@@ -24,8 +24,16 @@ describe('dedupeKey', () => {
   it('falls back to a composite key when ID is missing', () => {
     const tx = makeTx()
     expect(dedupeKey(tx)).toBe(
-      'composite:2024-01-15 10:00:00|Market buy|AAPL|10|1500|USD'
+      'composite:2024-01-15T10:00:00|Market buy|AAPL|10|1500|USD'
     )
+  })
+
+  it('gives the same key however the export writes the time', () => {
+    const plain = makeTx({ Time: '2024-09-08 01:01:57' })
+    const withOffset = makeTx({ Time: '2024-09-08 01:01:57+00:00' })
+    const normalised = makeTx({ Time: '2024-09-08T01:01:57' })
+    expect(dedupeKey(withOffset)).toBe(dedupeKey(plain))
+    expect(dedupeKey(normalised)).toBe(dedupeKey(plain))
   })
 
   it('treats whitespace-only IDs as missing', () => {
@@ -56,6 +64,38 @@ describe('mergeAndDedupe', () => {
     ])
     expect(result.merged.length).toBe(2)
     expect(result.duplicatesRemoved).toBe(1)
+  })
+
+  it('keeps identical ID-less rows inside one file: they are separate transactions', () => {
+    const result = mergeAndDedupe([{ fileName: 'a.csv', data: [makeTx(), makeTx()] }])
+    expect(result.merged).toHaveLength(2)
+    expect(result.duplicatesRemoved).toBe(0)
+  })
+
+  it('keeps as many identical ID-less rows as the file that has the most', () => {
+    const result = mergeAndDedupe([
+      { fileName: 'a.csv', data: [makeTx(), makeTx()] },
+      { fileName: 'b.csv', data: [makeTx(), makeTx(), makeTx()] },
+      { fileName: 'c.csv', data: [makeTx()] }
+    ])
+    expect(result.merged).toHaveLength(3)
+    expect(result.duplicatesRemoved).toBe(3)
+    expect(result.totalRowsBeforeDedupe).toBe(6)
+  })
+
+  it('keeps a row with an ID once even when one file repeats it', () => {
+    const row = makeTx({ ID: 'dup' })
+    const result = mergeAndDedupe([{ fileName: 'a.csv', data: [row, row] }])
+    expect(result.merged).toEqual([row])
+    expect(result.duplicatesRemoved).toBe(1)
+  })
+
+  it('keeps rows in file order, first file first', () => {
+    const result = mergeAndDedupe([
+      { fileName: 'a.csv', data: [makeTx({ ID: '2' }), makeTx({ ID: '1' })] },
+      { fileName: 'b.csv', data: [makeTx({ ID: '3' }), makeTx({ ID: '1' })] }
+    ])
+    expect(result.merged.map((row) => row.ID)).toEqual(['2', '1', '3'])
   })
 
   it('returns a single-file input untouched', () => {
