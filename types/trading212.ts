@@ -1,3 +1,6 @@
+import type { TransactionKind } from '@/lib/transaction-utils'
+import type { Timestamp } from '@/lib/portfolio/time'
+
 /**
  * Trading 212 CSV Transaction Type
  * Based on Trading 212 export format
@@ -27,106 +30,67 @@ export interface Trading212Transaction {
   'Currency (Withholding tax)'?: string
   'Currency conversion fee'?: number
   'Currency (Currency conversion fee)'?: string
+  /**
+   * Every fee and transaction-tax column found on the row (currency conversion,
+   * stamp duty, FINRA, deposit fee, …). Filled in by the CSV parser.
+   */
+  fees?: FeeEntry[]
+}
+
+/** One fee or transaction-tax column of a row, as exported. */
+export interface FeeEntry {
+  /** Column name, for example `Currency conversion fee` or `Stamp duty reserve tax`. */
+  name: string
+  /** Amount charged, always positive. */
+  amount: number
+  currency: string
 }
 
 /**
- * Normalized Transaction with base currency conversion
- * Extends Trading212Transaction with computed base currency amount
+ * A row after normalisation: classified, timestamped and expressed in the
+ * account's base currency. Built by `buildPortfolio` in `lib/portfolio`.
  */
 export interface NormalizedTransaction extends Trading212Transaction {
+  /** `Total` when the row is in the base currency, otherwise 0 (see `inBaseCurrency`). */
   totalInBaseCurrency: number
   detectedBaseCurrency: string
-}
-
-/**
- * Aggregated stock position from transactions
- * Represents a single stock holding with calculated totals
- */
-export interface StockPosition {
-  ticker: string
-  name: string
-  totalShares: number
+  kind: TransactionKind
   /**
-   * Net cash flow for this position: (buy volume) - (sell volume)
-   * Represents the net amount of cash deployed in this stock.
-   * - Positive: More money put in than taken out (net buyer)
-   * - Negative: More money taken out than put in (net seller, common with partial data)
-   * - Zero: Equal amounts bought and sold
-   * Note: This is NOT the same as current value or unrealized P&L
+   * False when the row's `Currency (Total)` is not the base currency. The
+   * export holds no rate between account currencies, so such rows are left out
+   * of every money figure instead of being converted on a guess.
    */
-  netCashFlow: number
-  baseCurrency: string
-  status: 'holding' | 'sold'
+  inBaseCurrency: boolean
+  /** Parsed `Time`, or null when it is missing or malformed. */
+  when: Timestamp | null
+  /** The position (company) this row belongs to, or null for cash rows. */
+  positionId: string | null
+  /** Sum of the row's fee and transaction-tax columns that are in the base currency. */
+  feesInBaseCurrency: number
   /**
-   * Realized profit/loss from all sell transactions
-   * Sourced directly from CSV 'Result' column (no manual calculation)
+   * Dividend rows: tax withheld at source in the base currency. Null when the
+   * export does not hold enough to convert it.
    */
-  realizedResult: number
+  withholdingTaxInBaseCurrency: number | null
+  /**
+   * Trades: `No. of shares` restated in today's share units, after every
+   * stock split that followed the trade.
+   */
+  adjustedShares: number
 }
 
-/**
- * Enhanced stock metrics with separate buy/sell volumes
- * Used for detailed stock analysis with support for partial data
- */
-export interface StockMetrics {
-  // Company info
-  companyName: string
-  isin: string
-  baseCurrency: string
-  
-  // Buy metrics
-  buyVolume: number
-  buyShares: number
-  buyTransactionCount: number
-
-  // Sell metrics
-  sellVolume: number
-  sellShares: number
-  sellTransactionCount: number
-  
-  // Net metrics (can be negative for partial data)
-  netCashFlow: number
-  netShareFlow: number
-  
-  // Realized profit/loss
-  realizedResult: number
-  
-  // Metadata
-  isPartialData: boolean
-  positionStatus: 'net-buying' | 'net-selling' | 'flat'
-  dateRange: { start: string; end: string }
-}
-
-/**
- * Partial data warning information
- * Indicates when uploaded CSV contains incomplete transaction history
- */
+/** Which positions have history missing from the uploaded files. */
 export interface PartialDataWarning {
+  /** True when the file proves it does not hold the whole history: of the account, or of some positions. */
   isPartialData: boolean
+  /** True when the file spends more cash than it shows coming in, so it starts after the account did. */
+  startsLate: boolean
+  /** Ids of the affected positions (see `Position.id`). */
+  affectedPositionIds: string[]
+  /** Display tickers of the affected positions, in the same order. */
   affectedTickers: string[]
+  /** One sentence per affected position. */
   reasons: string[]
-  confidence: 'high' | 'medium' | 'low'
+  /** First and last day covered by the upload, `YYYY-MM-DD`. */
   dateRange: { start: string; end: string }
 }
-
-/**
- * CSV Validation Result
- */
-export interface CSVValidationResult {
-  isValid: boolean
-  errors: string[]
-  rowCount?: number
-}
-
-/**
- * CSV Parse Result
- */
-export interface CSVParseResult {
-  data: Trading212Transaction[]
-  errors: string[]
-  meta: {
-    rowCount: number
-    hasHeaders: boolean
-  }
-}
-

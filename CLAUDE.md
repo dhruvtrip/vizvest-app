@@ -20,32 +20,74 @@ Always use plan mode even if the user forgets. You must always ask clarifying qu
 
 ### Data Flow
 
-1. **CSV Upload** (`components/features/csv-upload.tsx`) — user drops a Trading 212 CSV; PapaParse parses it, then `lib/csv-validator.ts` validates columns and rows
-2. **Store hydration** — on success, `useDashboardStore.handleDataParsed()` is called, which stores raw transactions and immediately triggers `normalizeTransactions()`
-3. **Currency normalization** (`lib/currency-normalizer.ts`) — detects the user's base currency (most frequent `Currency (Total)` value), converts all transaction totals to that currency using the per-row exchange rate already in the CSV
-4. **Partial data detection** (`lib/partial-data-detector.ts`) — flags cases where sell transactions exceed buy history (common when users only export recent history)
-5. **Dashboard render** (`app/dashboard/page.tsx`) — reads from the Zustand store; conditionally shows `CSVUpload`, `PortfolioOverview`, `PortfolioMetrics`, `StockDetail`, `DividendsDashboard`, or `TradingActivityDashboard` based on store state flags
+1. **CSV Upload** (`components/features/csv-upload.tsx`) — user drops one or more Trading 212 CSVs; PapaParse reads every cell as text (`PAPA_OPTIONS`, never `dynamicTyping`), then `lib/portfolio/parse.ts` converts and validates each row. Several files are merged by `lib/csv-merger.ts`
+2. **Store hydration** — `useDashboardStore.handleDataParsed()` / `commitMerge()` store the raw rows and call `normalizeTransactions()`
+3. **Portfolio build** (`lib/portfolio/index.ts`, `buildPortfolio(raw, forcedBaseCurrency?, splitDecisions?)`) — the only place figures are calculated. It detects the base currency, normalises rows, replays the share ledger and returns a `Portfolio` (`transactions`, `positions`, `quality`, `dateRange`)
+4. **Views** (`app/dashboard/page.tsx`) — components read `store.portfolio` and the functions in `lib/portfolio/metrics/`; they format, they do not calculate
+
+### Calculation Engine (`lib/portfolio/`)
+
+Pure TypeScript, no React. **All money, share and date maths lives here; components must not add their own.**
+
+| File | Role |
+|------|------|
+| `parse.ts` | Header mapping (`Time (UTC)`, `Total (EUR)` styles), explicit number parsing, fee columns found by name |
+| `time.ts` | Timestamps as UTC wall-clock values (`dayKey`, `monthKey`, `weekday`, `sortKey`). Never build a `Date` from a transaction or use local-time getters |
+| `normalize.ts` | Base currency, row classification, fees and withholding tax in base currency |
+| `ledger.ts` | Average-cost ledger per listing (ISIN + price currency), checked against Trading 212's `Result`; applies, infers and suspects stock splits |
+| `known-splits.ts` | Built-in table of splits that exports do not record (ISINs per security, current first; effective date; ratio; sources) |
+| `positions.ts` | One position per company (ISIN), across tickers and listings; dividend share check |
+| `metrics/` | `overview.ts`, `trading.ts`, `dividends.ts`: every figure the views show |
+
+Rules the engine encodes (verified against real exports, see `scripts/verify/`):
+
+- Trade rows: `Total = shares × price ÷ rate ± fees`, already in the account currency. Rows whose `Currency (Total)` is not the base currency are **excluded and reported**, never converted (the file has no rate between account currencies)
+- `Result` is Trading 212's average-cost profit before fees: `Result = (Total + fees) − shares × average cost`. Every sell is replayed against it (tolerance `RESULT_TOLERANCE`)
+- `Result adjustment` rows are their own kind (`adjustment`): counted in realised profit and in cash, tied to no stock
+- Stock splits change share counts without a trade. Sources, in order of trust (`StockSplit.source`):
+  1. `export`: `Stock split close` / `Stock split open` rows (exports have them from about December 2024). Rows of a company within a minute are one split; holdings before and after are paired by size
+  2. `known`: the built-in table, for a company traded on both sides of the split or still held at it. Never applied where it would stop a sale matching `Result`; around the effective date a trade's side is read from its price
+  3. `confirmed`: a suspected split the user confirmed (see below)
+  4. `inferred`: whole ratios 2 to 100 either way, only when the price jumps by the ratio between two trades, every sell of the listing then matches `Result`, the sells it explains are worth at least `MIN_SPLIT_EVIDENCE`, and no other ratio fits. 3:2 is never inferred (it produced false splits in partial files)
+  A split belongs to the company: one found on a listing is carried to its other listings
+- **Nothing is assumed from price alone.** A price that changes `PRICE_JUMP_MIN_RATIO` times or more between two neighbouring trades at most `PRICE_JUMP_MAX_GAP_DAYS` apart, with shares held and no sale that rules a split out, makes the position `partial` (`jump`) and is listed in `quality.suspectedSplits`. The user confirms or rejects it in the split review; splits from the table or from inference can be switched off there (a switched-off split is not applied from either source). Those answers are `SplitDecisions`, passed back into `buildPortfolio`, and live in the store only
+- A position is `partial` (cost basis and share count not presented as facts) when its own rows prove a gap: `shortfall`, `mismatch`, `dividend` (paid on more shares than the file shows held in the `DIVIDEND_LOOKBACK_DAYS` before), `jump`, `currency`, `untraded`. `Position.status` is `holding`, `closed` or `unknown` (partial with no countable shares)
+- `quality.history` says whether the file can be shown to start after the account did: running cash below zero (`CASH_TOLERANCE`), or positions with missing history. A file can prove it is incomplete, never that it is complete, and no wording may claim the latter
+- Dividend rows: `Total` and `Price / share` are net of withholding tax; tax in the share's currency is converted with the row's own factor `Total ÷ (shares × price)`
+- Fees are every column whose name contains fee, tax, duty or levy, except `Withholding tax`
+- User-facing wording about data limits (partial history, splits, excluded rows) lives in `lib/data-notes.ts`; number and date formatting in `lib/format.ts` (dates always formatted in UTC)
+
+### Verification
+
+- Unit tests use synthetic exports built with `lib/portfolio/__fixtures__/csv.ts`. Real exports contain personal data and must never be committed
+- `scripts/verify/reference.py` is an independent Python calculation of every displayed figure (exact fractions). `scripts/verify/parity.test.ts` compares it with the engine field by field:
+  `VIZVEST_VERIFY_CSVS="a.csv;b.csv,c.csv" npx vitest run scripts/verify` (`;` between datasets, `,` between files merged together). Each dataset is compared as uploaded and again with split decisions (suspected splits confirmed, rejected, applied splits switched off). Run it after any change to `lib/portfolio/` and change the reference in the same commit when a rule changes
+- `scripts/verify/windows.test.ts` cuts windows out of one export that covers an account from its first day and uses the full history as the truth: no split that did not happen, no wrong share count without a caveat, and the truth once suspected splits are answered correctly.
+  `VIZVEST_VERIFY_HISTORY="full.csv" npx vitest run scripts/verify/windows.test.ts`. Run it after any change to split or completeness rules
+- Tests must pass identically under `TZ=UTC`, `TZ=America/Los_Angeles` and `TZ=Asia/Tokyo`
 
 ### State Management
 
-Single Zustand store at `stores/useDashboardStore.ts`. Key flags that drive which view renders:
+Single Zustand store at `stores/useDashboardStore.ts`. Key state that drives which view renders:
 
-| Flag | Effect |
+| State | Effect |
 |------|--------|
 | `showUpload` | Shows `CSVUpload` (true until data loaded) |
-| `normalizedTransactions.length > 0` | Unlocks dashboard views |
-| `selectedTicker` | Shows `StockDetail` |
+| `portfolio` / `normalizedTransactions.length > 0` | Unlocks dashboard views |
+| `selectedPositionId` | Shows `StockDetail` for that `Position.id` (an ISIN, or `ticker:<TICKER>`) |
+| `answeredSplits` / `switchedOffSplits` | The user's split decisions; every change rebuilds the portfolio. Cleared on upload |
+| `isSplitReviewOpen` / `isSplitToastDismissed` | `SplitReviewDialog` and `SplitReviewToast` (`components/features/split-review-*.tsx`) |
 | `showDividendsDashboard` | Shows `DividendsDashboard` |
 | `showTradingActivityDashboard` | Shows `TradingActivityDashboard` |
 
-Navigation between dashboard views goes through `store.navigate(view)` and `store.setSelectedTicker()`.
+Navigation between dashboard views goes through `store.navigate(view)` and `store.setSelectedPositionId()`.
 
-### Key Types (`types/trading212.ts`)
+### Key Types
 
-- `Trading212Transaction` — raw CSV row shape (Action, Time, Ticker, Total, etc.)
-- `NormalizedTransaction` — extends raw with `totalInBaseCurrency` and `detectedBaseCurrency`
-- `StockPosition` / `StockMetrics` — aggregated per-ticker data used by dashboard components
-- `PartialDataWarning` — emitted when CSV appears to be a partial export
+- `Trading212Transaction` (`types/trading212.ts`) — parsed CSV row (Action, Time, Ticker, Total, `fees`, …)
+- `NormalizedTransaction` — adds `kind`, `when`, `positionId` (the security's current ISIN when the table lists several), `inBaseCurrency`, `totalInBaseCurrency`, `feesInBaseCurrency`, `withholdingTaxInBaseCurrency`, `adjustedShares`
+- `Portfolio`, `Position`, `Listing`, `StockSplit`, `SuspectedSplit`, `SplitDecisions`, `HistoryCheck`, `DataQuality` (`lib/portfolio/types.ts`)
+- `PartialDataWarning` — which positions have history missing from the upload
 
 ### Pages & Routing
 

@@ -77,8 +77,9 @@ export function CurrencyPickerDialog({
         <DialogHeader>
           <DialogTitle>Choose a base currency</DialogTitle>
           <DialogDescription>
-            Your uploads use more than one base currency. Pick the one every amount
-            should be converted to.
+            Your uploads use more than one account currency. Pick the one to show.
+            Rows in the other currencies are left out, because the exports hold no
+            rate to convert them exactly.
           </DialogDescription>
         </DialogHeader>
 

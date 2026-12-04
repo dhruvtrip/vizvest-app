@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useCallback, useState } from 'react'
+import { useEffect, useMemo, useRef, useCallback, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { motion, AnimatePresence } from 'framer-motion'
 import posthog from 'posthog-js'
@@ -21,11 +21,13 @@ import { DashboardPage as DashboardPageShell } from '@/components/features/dashb
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Button } from '@/components/ui/button'
 import { DotLoader, ShimmerText } from '@/components/motion'
-import { CircleAlert, CircleCheck, GitMerge, TriangleAlert, X } from '@/components/icons'
+import { CircleAlert, CircleCheck, GitMerge, Info, TriangleAlert, X } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useDashboardStore } from '@/stores/useDashboardStore'
-import { getPartialDataExplanation } from '@/lib/partial-data-detector'
+import { getDataNotes, getPartialDataExplanation } from '@/lib/data-notes'
 import { EmailSignupDialog } from '@/components/features/email-signup-dialog'
+import { SplitReviewToast } from '@/components/features/split-review-toast'
+import { SplitReviewDialog } from '@/components/features/split-review-dialog'
 
 const EASE_OUT = [0, 0, 0.58, 1] as const
 
@@ -102,14 +104,18 @@ export default function DashboardPage () {
     showUpload,
     showDividendsDashboard,
     showTradingActivityDashboard,
-    selectedTicker,
+    selectedPositionId,
+    portfolio,
     partialDataWarning,
+    isSplitReviewOpen,
     isPartialDataDismissed,
+    isDataNotesDismissed,
     mergeBanner,
     isMergeBannerDismissed,
     uploadAnother,
     dismissAlert,
     dismissPartialDataAlert,
+    dismissDataNotes,
     dismissMergeBanner
   } = useDashboardStore(
     useShallow((state) => ({
@@ -121,14 +127,18 @@ export default function DashboardPage () {
       showUpload: state.showUpload,
       showDividendsDashboard: state.showDividendsDashboard,
       showTradingActivityDashboard: state.showTradingActivityDashboard,
-      selectedTicker: state.selectedTicker,
+      selectedPositionId: state.selectedPositionId,
+      portfolio: state.portfolio,
       partialDataWarning: state.partialDataWarning,
+      isSplitReviewOpen: state.isSplitReviewOpen,
       isPartialDataDismissed: state.isPartialDataDismissed,
+      isDataNotesDismissed: state.isDataNotesDismissed,
       mergeBanner: state.mergeBanner,
       isMergeBannerDismissed: state.isMergeBannerDismissed,
       uploadAnother: state.uploadAnother,
       dismissAlert: state.dismissAlert,
       dismissPartialDataAlert: state.dismissPartialDataAlert,
+      dismissDataNotes: state.dismissDataNotes,
       dismissMergeBanner: state.dismissMergeBanner
     }))
   )
@@ -139,6 +149,10 @@ export default function DashboardPage () {
   const dividendsRef = useRef<HTMLDivElement>(null)
 
   const hasData = normalizedTransactions.length > 0
+  const dataNotes = useMemo(
+    () => (portfolio ? getDataNotes(portfolio.quality, portfolio.baseCurrency) : []),
+    [portfolio]
+  )
 
   const [showSignupDialog, setShowSignupDialog] = useState(false)
 
@@ -147,8 +161,8 @@ export default function DashboardPage () {
     const timer = setTimeout(() => setShowSignupDialog(true), 10_000)
     return () => clearTimeout(timer)
   }, [hasData])
-  const showOverview = hasData && !selectedTicker && !showDividendsDashboard && !showTradingActivityDashboard
-  const showDetail = hasData && selectedTicker !== null && !showDividendsDashboard && !showTradingActivityDashboard
+  const showOverview = hasData && !selectedPositionId && !showDividendsDashboard && !showTradingActivityDashboard
+  const showDetail = hasData && selectedPositionId !== null && !showDividendsDashboard && !showTradingActivityDashboard
   const showWelcome = !hasData && !isNormalizing && showUpload
 
   useEffect(() => {
@@ -172,7 +186,10 @@ export default function DashboardPage () {
       {hasData && <DashboardSidebar />}
 
       <main className="w-full min-w-0 flex-1">
-        <EmailSignupDialog show={showSignupDialog} />
+        {/* Never on top of the split review: that one is waiting for an answer. */}
+        <EmailSignupDialog show={showSignupDialog && !isSplitReviewOpen} />
+        <SplitReviewToast />
+        <SplitReviewDialog />
         {hasData && <DashboardPills />}
 
         {/* Status notices sit at the top of the content column, at the views' width. */}
@@ -255,6 +272,26 @@ export default function DashboardPage () {
               </motion.div>
             )}
 
+            {dataNotes.length > 0 && !isDataNotesDismissed && showOverview && (
+              <motion.div
+                key="data-notes"
+                {...noticeMotion}
+                className="overflow-hidden"
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+              >
+                <NoticeBody
+                  tone="neutral"
+                  icon={Info}
+                  lead="About your data."
+                  detail={dataNotes.join(' ')}
+                  onDismiss={dismissDataNotes}
+                  dismissLabel="Dismiss data notes"
+                />
+              </motion.div>
+            )}
+
             {error && (
               <motion.div
                 key="error"
@@ -293,7 +330,7 @@ export default function DashboardPage () {
                       <ShimmerText>Processing transactions</ShimmerText>
                     </p>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      Converting currencies and working out your positions
+                      Checking every sale and working out your positions
                     </p>
                   </div>
                 </div>
@@ -343,7 +380,7 @@ export default function DashboardPage () {
         </AnimatePresence>
 
         <AnimatePresence mode="wait">
-          {showDetail && selectedTicker && (
+          {showDetail && (
             <motion.div
               key="detail"
               initial={{ opacity: 0 }}
