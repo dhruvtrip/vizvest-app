@@ -102,7 +102,7 @@ describe.skipIf(datasets.length === 0)('engine matches the Python reference', ()
         })
       }
       const switchable = appliedSplits.flatMap(({ positionId, source, factor, afterDay, dayKey }) =>
-        source === 'known' || source === 'inferred' ? [{ positionId, source, factor, afterDay, dayKey }] : []
+        source === 'known' || source === 'inferred' ? [{ positionId, factor, afterDay, dayKey }] : []
       )
       if (switchable.length > 0) compare('applied splits switched off', { answers: [], switchedOff: switchable })
     }

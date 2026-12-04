@@ -614,6 +614,73 @@ describe('stock splits stated by the export', () => {
     expect(tesla).toMatchObject({ quality: 'split-adjusted', partialReason: null })
   })
 
+  it.each([
+    ['opens before closes, largest first', [3, 0, 1, 2]],
+    ['one listing after the other, opens first', [1, 0, 3, 2]],
+    ['closes last, in reverse', [3, 1, 2, 0]]
+  ])('pairs the rows of a split by their share counts, whatever their order: %s', (_label, order) => {
+    const us = { isin: 'XX0000000009', ticker: 'TSLA', name: 'Tesla', currency: 'USD' }
+    const de = { isin: 'XX0000000009', ticker: 'TL0', name: 'Tesla' }
+    const halves = [
+      splitRow('Stock split close', '2025-03-10 07:00:00', us, 2),
+      splitRow('Stock split open', '2025-03-10 07:00:00', us, 6),
+      splitRow('Stock split close', '2025-03-10 07:00:00', de, 5),
+      splitRow('Stock split open', '2025-03-10 07:00:00', de, 15)
+    ]
+    const portfolio = load([
+      buy('2024-01-02 10:00:00', us, 2, 330, { rate: 1.1 }),
+      buy('2024-02-02 10:00:00', de, 5, 280),
+      ...order.map((index) => halves[index])
+    ])
+    // The smaller holding before (2) goes with the smaller after (6), the larger (5) with the larger (15).
+    expect(portfolio.positions[0].splits).toEqual([{ dayKey: '2025-03-10', afterDay: null, factor: 3, ratio: '3:1', source: 'export' }])
+    expect(adjusted(portfolio)).toEqual([6, 15])
+    expect(portfolio.quality.unpairedSplitRows).toBe(0)
+  })
+
+  it('reads the ratio from the largest holding, where rounding matters least', () => {
+    const us = { isin: 'XX0000000009', ticker: 'TSLA', name: 'Tesla', currency: 'USD' }
+    const de = { isin: 'XX0000000009', ticker: 'TL0', name: 'Tesla' }
+    const portfolio = load([
+      buy('2024-01-02 10:00:00', us, 0.3333333, 330, { rate: 1.1 }),
+      buy('2024-02-02 10:00:00', de, 15, 280),
+      // A third of a share, written to seven decimals, becomes 1: 1 ÷ 0.3333333 is 3.0000003. 45 ÷ 15 is 3.
+      splitRow('Stock split close', '2025-03-10 07:00:00', us, 0.3333333),
+      splitRow('Stock split open', '2025-03-10 07:00:00', us, 1),
+      splitRow('Stock split close', '2025-03-10 07:00:00', de, 15),
+      splitRow('Stock split open', '2025-03-10 07:00:00', de, 45)
+    ])
+    expect(portfolio.positions[0].splits).toEqual([{ dayKey: '2025-03-10', afterDay: null, factor: 3, ratio: '3:1', source: 'export' }])
+    expect(adjusted(portfolio)[1]).toBe(45)
+    expect(adjusted(portfolio)[0]).toBeCloseTo(1, 6)
+    expect(portfolio.quality.unpairedSplitRows).toBe(0)
+  })
+
+  it('uses none of the rows when one listing\'s other half is missing: it cannot tell whose it is', () => {
+    const us = { isin: 'XX0000000009', ticker: 'TSLA', name: 'Tesla', currency: 'USD' }
+    const de = { isin: 'XX0000000009', ticker: 'TL0', name: 'Tesla' }
+    const portfolio = load([
+      buy('2024-01-02 10:00:00', us, 2, 330, { rate: 1.1 }),
+      buy('2024-02-02 10:00:00', de, 5, 280),
+      splitRow('Stock split close', '2025-03-10 07:00:00', us, 2),
+      splitRow('Stock split close', '2025-03-10 07:00:00', de, 5),
+      splitRow('Stock split open', '2025-03-10 07:00:00', de, 15)
+    ])
+    expect(portfolio.quality.unpairedSplitRows).toBe(3)
+    expect(portfolio.quality.appliedSplits).toEqual([])
+    expect(adjusted(portfolio)).toEqual([2, 5])
+    expect(portfolio.positions[0]).toMatchObject({ shares: 7, splits: [] })
+  })
+
+  it('counts a lone close row as it counts a lone open row', () => {
+    const portfolio = load([
+      buy('2024-01-02 10:00:00', ACME, 2, 300),
+      splitRow('Stock split close', '2024-06-10 07:00:00', ACME, 2)
+    ])
+    expect(portfolio.quality.unpairedSplitRows).toBe(1)
+    expect(position(portfolio, ACME.isin)).toMatchObject({ shares: 2, quality: 'verified', splits: [] })
+  })
+
   it('counts a row whose other half is missing, and does not apply it', () => {
     const portfolio = load([
       buy('2024-01-02 10:00:00', ACME, 2, 300),
@@ -1034,6 +1101,30 @@ describe('price changes that may be a split', () => {
     for (const candidate of suspected.candidates) expect(candidate.factor).toBeCloseTo(1 / Number(candidate.ratio.slice(2)), 12)
   })
 
+  it('lists two ratios equally far from the change smaller first', () => {
+    // A fall to a 12th. 9 and 16 are both a third away from 12 (12 ÷ 9 = 16 ÷ 12), as are 8 and 18 (12 ÷ 8 = 18 ÷ 12).
+    const fall = load([buy('2024-01-02 10:00:00', ACME, 10, 12), buy('2024-01-22 10:00:00', ACME, 120, 1)])
+    expect(fall.quality.suspectedSplits[0].candidates.map((candidate) => candidate.ratio)).toEqual([
+      '12:1',
+      '13:1', // 13 ÷ 12 = 1.083
+      '11:1', // 12 ÷ 11 = 1.091
+      '14:1',
+      '10:1',
+      '15:1',
+      '9:1',
+      '16:1',
+      '17:1',
+      '8:1',
+      '18:1'
+    ])
+
+    // The same change upwards: 1 ÷ 16 is the smaller factor.
+    const rise = load([buy('2024-01-02 10:00:00', ACME, 120, 1), buy('2024-01-22 10:00:00', ACME, 10, 12)])
+    const ratios = rise.quality.suspectedSplits[0].candidates.map((candidate) => candidate.ratio)
+    expect(ratios.slice(0, 3)).toEqual(['1:12', '1:13', '1:11'])
+    expect(ratios.indexOf('1:16')).toBe(ratios.indexOf('1:9') - 1)
+  })
+
   it('names a suspected split by its two trades, whatever else is in the file', () => {
     const { id } = load([first, second]).quality.suspectedSplits[0]
     expect(typeof id).toBe('string')
@@ -1113,6 +1204,47 @@ describe('price changes that may be a split', () => {
     })
     expect(portfolio.quality.suspectedSplits).toHaveLength(1)
     expect(portfolio.quality.suspectedSplits[0].suggested.ratio).toBe('1:15')
+  })
+
+  it('needs sales that cost 3.00 or more between them to be ruled out', () => {
+    // 110 shares cost 250: 2.2727 each. Every ratio near 15 would make them cost 12.50 or more each.
+    const withSales = (...sales: Row[]) => load([first, second, ...sales])
+
+    // 1.2 shares cost 2.73: 19.20 − 2.73 = 16.47. Not enough to go on.
+    const tooSmall = withSales(sell('2024-02-10 10:00:00', ACME, 1.2, 16, 16.47))
+    expect(position(tooSmall, ACME.isin)).toMatchObject({ partialReason: 'jump', sellsMatched: 1 })
+    expect(tooSmall.quality.suspectedSplits).toHaveLength(1)
+
+    // 1.5 shares cost 3.41: 24.00 − 3.41 = 20.59.
+    const enough = withSales(sell('2024-02-10 10:00:00', ACME, 1.5, 16, 20.59))
+    expect(position(enough, ACME.isin)).toMatchObject({ quality: 'verified', partialReason: null, priceJump: null })
+    expect(enough.quality.suspectedSplits).toEqual([])
+
+    // Two sales of 0.9 share cost 2.05 each, 4.09 together: 14.40 − 2.05 = 12.35 each.
+    const together = withSales(
+      sell('2024-02-10 10:00:00', ACME, 0.9, 16, 12.35),
+      sell('2024-02-12 10:00:00', ACME, 0.9, 16, 12.35)
+    )
+    expect(position(together, ACME.isin)).toMatchObject({ quality: 'verified', partialReason: null, sellsMatched: 2 })
+    expect(together.quality.suspectedSplits).toEqual([])
+  })
+
+  it('is not ruled out by a sale made before the change', () => {
+    const portfolio = load([
+      first,
+      // 50 of the 100 shares, bought at 1.00: 55 − 50 = 5. It says nothing about what happened afterwards.
+      sell('2024-01-10 10:00:00', ACME, 50, 1.1, 5),
+      second
+    ])
+    // The change now lies between the sale at 1.10 and the buy at 15.00.
+    expect(position(portfolio, ACME.isin)).toMatchObject({
+      shares: 60,
+      partialReason: 'jump',
+      priceJump: { afterDay: '2024-01-10', dayKey: '2024-01-22' },
+      sellsMatched: 1
+    })
+    expect(portfolio.quality.suspectedSplits).toHaveLength(1)
+    expect(portfolio.quality.suspectedSplits[0]).toMatchObject({ priceBefore: 1.1, priceAfter: 15 })
   })
 
   it('is not raised across a split from the built-in table', () => {
@@ -1255,6 +1387,13 @@ describe('the user\'s answers about splits', () => {
     expect(portfolio.quality.suspectedSplits).toEqual([])
   })
 
+  it('takes the answers next to a base currency the user chose', () => {
+    const portfolio = load(rows, undefined, 'EUR', answer(suspected.suggested.factor))
+    expect(portfolio.baseCurrency).toBe('EUR')
+    expect(position(portfolio, ACME.isin).splits).toMatchObject([{ ratio: '1:15', source: 'confirmed' }])
+    expect(portfolio).toEqual(loadWith(rows, answer(suspected.suggested.factor)))
+  })
+
   it('ignores an answer to a question it never asked', () => {
     expect(loadWith(rows, answer(suspected.suggested.factor, 'no-such-id'))).toEqual(undecided)
     expect(loadWith(rows, answer(null, `${suspected.id}x`))).toEqual(undecided)
@@ -1380,7 +1519,6 @@ describe('the user\'s answers about splits', () => {
     const tesla = [buy('2022-03-01 15:00:00', TESLA_DE, 1, 900), buy('2022-09-01 09:00:00', TESLA_DE, 3, 300)]
     const teslaSplit: SwitchedOffSplit = {
       positionId: TESLA_DE.isin,
-      source: 'known',
       factor: 3,
       afterDay: null,
       dayKey: '2022-08-25'
@@ -1392,7 +1530,7 @@ describe('the user\'s answers about splits', () => {
       expect(adjusted(applied)).toEqual([3, 3])
       expect(position(applied, TESLA_DE.isin)).toMatchObject({ shares: 6, costBasis: 1800, quality: 'split-adjusted' })
       // The entry is what the applied split says about itself.
-      expect(applied.quality.appliedSplits).toMatchObject([teslaSplit])
+      expect(applied.quality.appliedSplits).toMatchObject([{ ...teslaSplit, source: 'known' }])
 
       const portfolio = loadWith(tesla, off(teslaSplit))
       expect(adjusted(portfolio)).toEqual([1, 3])
@@ -1419,7 +1557,7 @@ describe('the user\'s answers about splits', () => {
       ])
       const { positionId, factor, afterDay, dayKey } = applied.quality.appliedSplits[0]
 
-      const portfolio = loadWith(inferred, off({ positionId, source: 'inferred', factor, afterDay, dayKey }))
+      const portfolio = loadWith(inferred, off({ positionId, factor, afterDay, dayKey }))
       // As traded: 11 shares cost 3100, so the sale would have lost 600 − 1409.09, not made 83.33.
       expect(position(portfolio, ACME.isin)).toMatchObject({
         shares: 6,
@@ -1433,11 +1571,70 @@ describe('the user\'s answers about splits', () => {
       expect(portfolio.quality.suspectedSplits).toEqual([])
     })
 
+    describe('a listed split the sales in the file would prove on their own', () => {
+      // 2 bought at 900. One sold before the split: 950 − 900 = 50. The share left becomes 3 at 300,
+      // 3 more are bought at 300, and 3 are sold: 960 − 3 × 300 = 60.
+      const trades = (security: typeof TESLA_DE) => [
+        buy('2022-03-01 15:00:00', security, 2, 900),
+        sell('2022-04-01 15:00:00', security, 1, 950, 50),
+        buy('2022-09-01 09:00:00', security, 3, 300),
+        sell('2022-10-03 09:00:00', security, 3, 320, 60)
+      ]
+
+      it('is applied from the table', () => {
+        const portfolio = load(trades(TESLA_DE))
+        expect(adjusted(portfolio)).toEqual([6, 3, 3, 3])
+        expect(position(portfolio, TESLA_DE.isin)).toMatchObject({
+          shares: 3,
+          costBasis: 900,
+          quality: 'split-adjusted',
+          sellsChecked: 2,
+          sellsMatched: 2
+        })
+        expect(position(portfolio, TESLA_DE.isin).splits).toMatchObject([{ ratio: '3:1', source: 'known', dayKey: '2022-08-25' }])
+      })
+
+      it('would be worked out from the sales for a stock the table does not list', () => {
+        const portfolio = load(trades(ACME))
+        expect(position(portfolio, ACME.isin).splits).toEqual([
+          { dayKey: '2022-09-01', afterDay: '2022-04-01', factor: 3, ratio: '3:1', source: 'inferred' }
+        ])
+        expect(position(portfolio, ACME.isin)).toMatchObject({ shares: 3, costBasis: 900, quality: 'split-adjusted' })
+      })
+
+      it('does not come back as a split worked out from the sales once it is switched off', () => {
+        const portfolio = loadWith(trades(TESLA_DE), off(teslaSplit))
+        // As traded: 1 share at 900 and 3 at 300 average 450, so the last sale would have lost 960 − 1350, not made 60.
+        expect(adjusted(portfolio)).toEqual([2, 1, 3, 3])
+        expect(position(portfolio, TESLA_DE.isin)).toMatchObject({
+          shares: 1,
+          quality: 'partial',
+          partialReason: 'mismatch',
+          costBasis: null,
+          splits: [],
+          sellsChecked: 2,
+          sellsMatched: 1
+        })
+        expect(portfolio.quality.appliedSplits).toEqual([])
+        expect(portfolio.quality.suspectedSplits).toEqual([])
+      })
+
+      it('stays off when the entry carries the days of the trades around it', () => {
+        // The same split as the user would switch it off had it been worked out from the sales.
+        const portfolio = loadWith(
+          trades(TESLA_DE),
+          off({ positionId: TESLA_DE.isin, factor: 3, afterDay: '2022-04-01', dayKey: '2022-09-01' })
+        )
+        expect(position(portfolio, TESLA_DE.isin)).toMatchObject({ partialReason: 'mismatch', splits: [] })
+        expect(portfolio.quality.appliedSplits).toEqual([])
+      })
+    })
+
     it.each([
       ['another stock', { ...teslaSplit, positionId: APPLE.isin }],
       ['another day', { ...teslaSplit, dayKey: '2022-08-26' }],
-      ['another ratio', { ...teslaSplit, factor: 5 }],
-      ['another source', { ...teslaSplit, source: 'inferred' as const }]
+      ['a stretch that ends before it', { ...teslaSplit, afterDay: '2022-03-01', dayKey: '2022-08-24' }],
+      ['another ratio', { ...teslaSplit, factor: 5 }]
     ])('changes nothing for an entry that names %s', (_label, entry) => {
       expect(loadWith(tesla, off(entry))).toEqual(load(tesla))
     })

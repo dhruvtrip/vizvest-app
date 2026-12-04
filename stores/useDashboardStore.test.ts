@@ -14,6 +14,14 @@ const BUY: Trading212Transaction = {
   'Currency (Total)': 'USD'
 }
 
+/** Money paid in before the buy: without it the file spends cash it never shows coming in. */
+const DEPOSIT: Trading212Transaction = {
+  Action: 'Deposit',
+  Time: '2023-12-29T09:00:00',
+  Total: 500,
+  'Currency (Total)': 'USD'
+}
+
 describe('useDashboardStore', () => {
   beforeEach(() => {
     useDashboardStore.getState().resetStore()
@@ -72,10 +80,10 @@ describe('useDashboardStore', () => {
   })
 
   it('handleDataParsed stores the rows and builds the portfolio', () => {
-    useDashboardStore.getState().handleDataParsed([BUY], { fileName: 'test.csv', rowCount: 1 })
+    useDashboardStore.getState().handleDataParsed([DEPOSIT, BUY], { fileName: 'test.csv', rowCount: 2 })
     const state = useDashboardStore.getState()
-    expect(state.rawTransactions).toEqual([BUY])
-    expect(state.uploadInfo).toEqual({ fileName: 'test.csv', rowCount: 1 })
+    expect(state.rawTransactions).toEqual([DEPOSIT, BUY])
+    expect(state.uploadInfo).toEqual({ fileName: 'test.csv', rowCount: 2 })
     expect(state.showUpload).toBe(false)
     expect(state.selectedPositionId).toBeNull()
     expect(state.isAlertDismissed).toBe(false)
@@ -83,8 +91,16 @@ describe('useDashboardStore', () => {
     expect(state.baseCurrency).toBe('USD')
     expect(state.portfolio?.positions.map((position) => position.id)).toEqual(['US0378331005'])
     expect(state.normalizedTransactions).toBe(state.portfolio?.transactions)
-    expect(state.normalizedTransactions[0]).toMatchObject({ kind: 'buy', totalInBaseCurrency: 100 })
-    expect(state.partialDataWarning?.isPartialData).toBe(false)
+    expect(state.normalizedTransactions.find((transaction) => transaction.kind === 'buy')).toMatchObject({
+      totalInBaseCurrency: 100
+    })
+    expect(state.partialDataWarning).toMatchObject({ isPartialData: false, startsLate: false })
+  })
+
+  it('says the file starts late when it buys with money it never shows coming in', () => {
+    useDashboardStore.getState().handleDataParsed([BUY], { fileName: 'test.csv', rowCount: 1 })
+    const warning = useDashboardStore.getState().partialDataWarning
+    expect(warning).toMatchObject({ isPartialData: true, startsLate: true, affectedPositionIds: [] })
   })
 
   it('flags positions whose history is missing from the file', () => {

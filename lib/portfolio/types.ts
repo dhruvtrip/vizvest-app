@@ -188,10 +188,13 @@ export interface SplitAnswer {
   factor: number | null
 }
 
-/** A split from the built-in table, or an inferred one, that the user says did not happen. */
+/**
+ * A split the dashboard applied on its own (from the built-in table, or
+ * inferred) that the user says did not happen. Identified by company, ratio
+ * and time, not by source: once switched off it is not applied from either.
+ */
 export interface SwitchedOffSplit {
   positionId: string
-  source: 'known' | 'inferred'
   factor: number
   afterDay: string | null
   dayKey: string
