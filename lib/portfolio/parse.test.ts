@@ -42,6 +42,28 @@ describe('parseTrading212Csv', () => {
     expect(transactions[0].Time).toBe('2024-09-08T01:01:57')
   })
 
+  it.each([
+    ['2024-09-08 01:01:57', '2024-09-08T01:01:57'],
+    ['2024-09-08 01:01:57+00:00', '2024-09-08T01:01:57'],
+    ['2024-09-08T01:01:57Z', '2024-09-08T01:01:57'],
+    ['2024-09-08 01:01:57.123', '2024-09-08T01:01:57'],
+    ['2024-03-01 00:30:00+02:00', '2024-02-29T22:30:00'],
+    ['2024-12-31 23:30:00', '2024-12-31T23:30:00']
+  ])('stores the Time %s as %s: UTC wall-clock, no zone, no fraction', (written, stored) => {
+    const { transactions, errors } = parseTrading212Csv(csv([buy(written, ACME, 1, 10)]))
+    expect(errors).toEqual([])
+    const { Time } = transactions[0]
+    expect(Time).toBe(stored)
+    expect(Time).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/)
+
+    // Views that build a Date from Time and read it with the local getters get the
+    // export's own day in every timezone, because a zone-less date-time is local time.
+    const local = new Date(Time)
+    const day = [local.getFullYear(), local.getMonth() + 1, local.getDate()].map((part) => String(part).padStart(2, '0')).join('-')
+    expect(day).toBe(stored.slice(0, 10))
+    expect(local.getHours()).toBe(Number(stored.slice(11, 13)))
+  })
+
   it('reads the older header style that names the currency in the header', () => {
     const text = [
       'Action,Time,ISIN,Ticker,Name,No. of shares,Price / share,Currency (Price / share),Exchange rate,Result (EUR),Total (EUR),Withholding tax,Currency (Withholding tax),Currency conversion fee (EUR),ID',

@@ -506,7 +506,8 @@ function unconfirmedPriceJumps(
             }
             return contradicting < MIN_SPLIT_EVIDENCE
           })
-          .sort((a, b) => distance(a) - distance(b))
+          // Closest first; two ratios equally far from the change are listed smaller first.
+          .sort((a, b) => (Math.abs(distance(a) - distance(b)) < 1e-9 ? a - b : distance(a) - distance(b)))
 
         if (open.length > 0) {
           jumps.push({
@@ -530,7 +531,11 @@ function unconfirmedPriceJumps(
 interface Decisions {
   /** Suspected-split id → factor to apply, or null for "not a split". */
   answers: Map<string, number | null>
-  isSwitchedOff: (positionId: string, split: Pick<PlacedSplit, 'source' | 'factor' | 'afterDay' | 'dayKey'>) => boolean
+  /**
+   * True for a split the user says did not happen, whichever source proposes
+   * it: a split switched off in the table must not come back as an inferred one.
+   */
+  isSwitchedOff: (positionId: string, split: Pick<PlacedSplit, 'factor' | 'afterDay' | 'dayKey'>) => boolean
 }
 
 function readDecisions(decisions: SplitDecisions | undefined): Decisions {
@@ -546,7 +551,6 @@ function readDecisions(decisions: SplitDecisions | undefined): Decisions {
       switchedOff.some(
         (off) =>
           off.positionId === positionId &&
-          off.source === split.source &&
           Math.abs(off.factor / split.factor - 1) < 1e-9 &&
           // The same stretch of time, however far each listing narrows it.
           (off.afterDay ?? off.dayKey) <= split.dayKey &&
@@ -703,15 +707,20 @@ function shareBracketedSplits(listings: Resolved[]): void {
 }
 
 /**
- * Splits stated by the export. A split is two rows, `Stock split close` (the
- * whole holding before) and `Stock split open` (the holding after), written
- * within about a second of each other in either order. A row whose partner is
- * in another file, or that states no usable share count, is counted as
+ * Splits stated by the export. A split is two rows per listing, `Stock split
+ * close` (the whole holding before) and `Stock split open` (the holding
+ * after), written within about a second of each other in either order.
+ *
+ * Rows of one company written within `SPLIT_PAIR_WINDOW_MS` belong to one
+ * split. A split multiplies every holding by the same factor, so the smallest
+ * holding before pairs with the smallest after, and so on: no reliance on row
+ * order, ticker or currency. The ratio is read from the largest holding, where
+ * rounding matters least. Rows whose partner is missing (in another file, or
+ * never written) and rows without a usable share count are counted as
  * unpaired and not applied.
  */
 function exportedSplits(transactions: NormalizedTransaction[]): { byPosition: Map<string, TimedSplit[]>; unpaired: number } {
-  // Each listing of a company gets its own pair of rows, so rows are paired within a ticker.
-  const byListing = new Map<string, { positionId: string; rows: NormalizedTransaction[] }>()
+  const byPosition = new Map<string, NormalizedTransaction[]>()
   let unpaired = 0
   for (const transaction of transactions) {
     if (transaction.kind !== 'split-close' && transaction.kind !== 'split-open') continue
@@ -719,70 +728,55 @@ function exportedSplits(transactions: NormalizedTransaction[]): { byPosition: Ma
       unpaired++
       continue
     }
-    const key = `${transaction.positionId}|${transaction.Ticker?.trim() ?? ''}`
-    const listing = byListing.get(key) ?? { positionId: transaction.positionId, rows: [] }
-    listing.rows.push(transaction)
-    byListing.set(key, listing)
+    const rows = byPosition.get(transaction.positionId) ?? []
+    rows.push(transaction)
+    byPosition.set(transaction.positionId, rows)
   }
 
-  /** A paired split, with the holding it was read from: the larger the holding, the finer the ratio. */
-  interface Pair extends TimedSplit {
-    holding: number
-  }
-  const pairs = new Map<string, Pair[]>()
-  for (const { positionId, rows } of byListing.values()) {
-    const closes = rows.filter((row) => row.kind === 'split-close')
-    const opens = rows.filter((row) => row.kind === 'split-open')
-    const usedOpens = new Set<NormalizedTransaction>()
-
-    for (const close of closes) {
-      let partner: NormalizedTransaction | null = null
-      let gap = Number.POSITIVE_INFINITY
-      for (const open of opens) {
-        if (usedOpens.has(open)) continue
-        const distance = Math.abs(open.when!.sortKey - close.when!.sortKey)
-        if (distance <= SPLIT_PAIR_WINDOW_MS && distance < gap) {
-          partner = open
-          gap = distance
-        }
-      }
-      if (!partner) {
-        unpaired++
-        continue
-      }
-      usedOpens.add(partner)
-
-      const before = close['No. of shares']
-      const after = partner['No. of shares']
-      const factor = typeof before === 'number' && typeof after === 'number' && before > 0 && after > 0 ? after / before : NaN
-      if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-9) {
-        unpaired += 2
-        continue
-      }
-      const when = partner.when!.sortKey >= close.when!.sortKey ? partner.when! : close.when!
-      const found = pairs.get(positionId) ?? []
-      found.push({ sortKey: when.sortKey, dayKey: when.dayKey, factor, ratio: ratioLabel(factor), source: 'export', holding: before as number })
-      pairs.set(positionId, found)
-    }
-    unpaired += opens.length - usedOpens.size
+  const sharesOf = (row: NormalizedTransaction) => {
+    const shares = row['No. of shares']
+    return typeof shares === 'number' && shares > 0 ? shares : 0
   }
 
   const out = new Map<string, TimedSplit[]>()
-  for (const [positionId, found] of pairs) {
-    // Pairs of one company within a day are the same split, stated once per listing.
-    const splits: Pair[] = []
-    for (const pair of found.sort((a, b) => a.sortKey - b.sortKey || b.holding - a.holding)) {
-      const last = splits[splits.length - 1]
-      if (last && pair.sortKey - last.sortKey <= MS_PER_DAY) {
-        if (pair.holding > last.holding) splits[splits.length - 1] = { ...pair, sortKey: last.sortKey, dayKey: last.dayKey }
+  for (const [positionId, rows] of byPosition) {
+    // Array.prototype.sort is stable: rows sharing a timestamp keep file order.
+    rows.sort((a, b) => a.when!.sortKey - b.when!.sortKey)
+    const clusters: NormalizedTransaction[][] = []
+    for (const row of rows) {
+      const cluster = clusters[clusters.length - 1]
+      if (cluster && row.when!.sortKey - cluster[0].when!.sortKey <= SPLIT_PAIR_WINDOW_MS) cluster.push(row)
+      else clusters.push([row])
+    }
+
+    const splits: TimedSplit[] = []
+    for (const cluster of clusters) {
+      const byShares = (a: NormalizedTransaction, b: NormalizedTransaction) => sharesOf(a) - sharesOf(b)
+      const closes = cluster.filter((row) => row.kind === 'split-close').sort(byShares)
+      const opens = cluster.filter((row) => row.kind === 'split-open').sort(byShares)
+      if (closes.length !== opens.length) {
+        unpaired += cluster.length
         continue
       }
-      splits.push(pair)
+
+      let best: { factor: number; holding: number } | null = null
+      closes.forEach((close, i) => {
+        const before = sharesOf(close)
+        const after = sharesOf(opens[i])
+        const factor = before > 0 && after > 0 ? after / before : NaN
+        if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-9) {
+          unpaired += 2
+          return
+        }
+        if (!best || before > best.holding) best = { factor, holding: before }
+      })
+      if (!best) continue
+
+      const { factor } = best as { factor: number; holding: number }
+      const when = cluster[cluster.length - 1].when!
+      splits.push({ sortKey: when.sortKey, dayKey: when.dayKey, factor, ratio: ratioLabel(factor), source: 'export' })
     }
-    out.set(
-      positionId,
-      splits.map(({ sortKey, dayKey, factor, ratio, source }) => ({ sortKey, dayKey, factor, ratio, source }))
-    )
+    if (splits.length > 0) out.set(positionId, splits)
   }
   return { byPosition: out, unpaired }
 }

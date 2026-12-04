@@ -10,7 +10,7 @@ them field by field.
 Usage:  python3 scripts/verify/reference.py [--decisions JSON] export.csv [more.csv ...]
         (several files are merged and de-duplicated, as an upload of several files is)
         --decisions: what the user said about stock splits, as the dashboard holds it:
-        {"answers": [{"id", "factor" or null}], "switchedOff": [{"positionId", "source", "factor", "afterDay", "dayKey"}]}
+        {"answers": [{"id", "factor" or null}], "switchedOff": [{"positionId", "factor", "afterDay", "dayKey"}]}
 
 Rules
 -----
@@ -29,8 +29,9 @@ Rules
 * Shares: an average-cost ledger per (company, price currency). A sell must
   satisfy  Result = (Total + fees) - shares x average cost  within 0.03.
 * Stock splits come from four places:
-  1. split rows in the export (a close row and an open row of one ticker a
-     moment apart; the pairs of a company within a day are one split);
+  1. split rows in the export (close rows and open rows of a company written
+     within a minute are one split; the smallest holding before pairs with the
+     smallest after, and so on);
   2. the split table, for a company traded on both sides of the split or still
      held when it happened. Near a large split the boundary follows the sells
      and the prices, not the calendar;
@@ -39,7 +40,8 @@ Rules
      trades, makes every sell of the listing match, is proven by sells worth
      at least 3.00 at cost, and is the only ratio that does.
   Splits of the last two kinds are carried to the company's other listings.
-  The user can switch off a split of the table or an inferred one.
+  The user can switch off a split of the table or an inferred one; it is
+  then applied from neither.
 * A price that changes at least four times over between two trades at most 45
   days apart, with shares held, is a suspected split unless sells worth at
   least 3.00 at cost rule out every ratio that fits. It is not applied; the
@@ -56,6 +58,7 @@ import os
 import re
 import sys
 from collections import Counter, OrderedDict
+from functools import cmp_to_key
 from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction as F
 
@@ -302,8 +305,8 @@ def read_decisions(text):
     """What the user said about stock splits.
 
     `answers`: suspected-split id -> the factor to apply, or None for "not a split" (also when the
-    factor given is no usable ratio). `switched_off`: splits of the table, or inferred ones, that
-    the user says did not happen.
+    factor given is no usable ratio). `switched_off`: splits the user says did not happen, named by
+    company, ratio and days (not by where the split came from).
     """
     given = json.loads(text, parse_float=F, parse_constant=lambda name: None) if text else {}
     answers = {}
@@ -315,16 +318,17 @@ def read_decisions(text):
     for off in given.get('switchedOff') or []:
         factor = off.get('factor')
         if isinstance(factor, (int, F)) and not isinstance(factor, bool) and factor > 0:
-            switched_off.append(dict(positionId=off.get('positionId'), source=off.get('source'), factor=F(factor),
+            switched_off.append(dict(positionId=off.get('positionId'), factor=F(factor),
                                      afterDay=off.get('afterDay'), dayKey=off.get('dayKey') or ''))
     return dict(answers=answers, switched_off=switched_off)
 
 
-def is_switched_off(decisions, pid, source, factor, after_day, day):
-    """Whether the user switched this split off: same company, source and ratio, and the stretches of
-    days the two can have happened in overlap (each listing narrows the stretch differently)."""
+def is_switched_off(decisions, pid, factor, after_day, day):
+    """Whether the user switched this split off, whether the table or inference proposes it: same
+    company and ratio, and the stretches of days the two can have happened in overlap (each
+    listing narrows the stretch differently)."""
     for off in decisions['switched_off']:
-        if off['positionId'] != pid or off['source'] != source or abs(off['factor'] / factor - 1) >= F(1, 10**9):
+        if off['positionId'] != pid or abs(off['factor'] / factor - 1) >= F(1, 10**9):
             continue
         if (off['dayKey'] if off['afterDay'] is None else off['afterDay']) <= day \
                 and (day if after_day is None else after_day) <= off['dayKey']:
@@ -335,51 +339,51 @@ def is_switched_off(decisions, pid, source, factor, after_day, day):
 def splits_in_export(rows):
     """Splits the export states, per company and oldest first, and how many split rows could not be used.
 
-    A split is a close row (the holding before) and an open row (the holding after) of the same
-    ticker, written within a minute of each other in either order. Every listing of the company
-    gets its own pair, so the pairs of a company within a day of the first are one split; its
-    ratio is read from the pair with the largest holding, where rounding matters least.
+    A split is written as a close row (the holding before) and an open row (the holding after)
+    for each listing of the company, moments apart and in either order. The company's split rows
+    within a minute of the first of them are one split. A split multiplies every holding by the
+    same number, so the smallest holding before belongs with the smallest after, the next with
+    the next: neither row order, ticker nor currency is needed. The ratio is read from the
+    largest holding, where rounding matters least, and the split is dated by its last row.
+    Rows that cannot be matched up one to one, or that give no ratio, are not used.
     """
-    halves, unusable = OrderedDict(), 0
+    by_company, unusable = OrderedDict(), 0
     for row in rows:
         if row.kind not in SPLIT_KINDS:
             continue
         if row.pid is None or row.when is None:
             unusable += 1
             continue
-        halves.setdefault((row.pid, row.ticker), {'split-close': [], 'split-open': []})[row.kind].append(row)
+        by_company.setdefault(row.pid, []).append(row)
 
-    pairs = OrderedDict()
-    for (pid, _ticker), half in halves.items():
-        free = list(half['split-open'])
-        for close in half['split-close']:
-            near = [o for o in free if abs(o.ms - close.ms) <= PAIR_WINDOW_MS]
-            if not near:
-                unusable += 1
-                continue
-            partner = min(near, key=lambda o: abs(o.ms - close.ms))  # the first of equally near rows
-            free = [o for o in free if o is not partner]
-            usable = close.shares is not None and close.shares > 0 and partner.shares is not None and partner.shares > 0
-            factor = partner.shares / close.shares if usable else None
-            if factor is None or abs(factor - 1) < F(1, 10**9):
-                unusable += 2
-                continue
-            later = partner if partner.ms >= close.ms else close
-            pairs.setdefault(pid, []).append(dict(ms=later.ms, day=later.day, factor=factor,
-                                                  ratio=ratio_label(factor), holding=close.shares))
-        unusable += len(free)
+    def holding(row):
+        return row.shares if row.shares is not None and row.shares > 0 else F(0)
 
     stated = {}
-    for pid, found in pairs.items():
+    for pid, found in by_company.items():
+        groups = []
+        for row in sorted(found, key=lambda r: r.ms):  # rows of one second keep the file's order
+            if groups and row.ms - groups[-1][0].ms <= PAIR_WINDOW_MS:
+                groups[-1].append(row)
+            else:
+                groups.append([row])
         splits = []
-        for pair in sorted(found, key=lambda s: (s['ms'], -s['holding'])):
-            first = splits[-1] if splits else None
-            if first is not None and pair['ms'] - first['ms'] <= DAY_MS:
-                if pair['holding'] > first['holding']:
-                    splits[-1] = dict(pair, ms=first['ms'], day=first['day'])
+        for group in groups:
+            before = sorted((holding(r) for r in group if r.kind == 'split-close'))
+            after = sorted((holding(r) for r in group if r.kind == 'split-open'))
+            if len(before) != len(after):
+                unusable += len(group)
                 continue
-            splits.append(pair)
-        stated[pid] = splits
+            usable = [(old, new / old) for old, new in zip(before, after) if old > 0 and new > 0]
+            usable = [(old, factor) for old, factor in usable if abs(factor - 1) >= F(1, 10**9)]
+            unusable += 2 * (len(before) - len(usable))
+            if not usable:
+                continue
+            factor = max(usable, key=lambda pair: pair[0])[1]  # the first of equally large holdings
+            last = group[-1]
+            splits.append(dict(ms=last.ms, day=last.day, factor=factor, ratio=ratio_label(factor)))
+        if splits:
+            stated[pid] = splits
     return stated, unusable
 
 
@@ -586,6 +590,16 @@ def infer_splits(trades, placed):
             for position, factor in found]
 
 
+def nearer_then_smaller(jump, a, b):
+    """Order of two ratios offered for a price change: the one nearer the change first (on the
+    scale where a doubling and a halving are equally far); the smaller first when they are
+    equally near, to within a billionth."""
+    far_a, far_b = off_by(jump / a), off_by(jump / b)
+    if off_by(far_a / far_b) < 1 + F(1, 10**9):
+        return -1 if a < b else 1 if a > b else 0
+    return -1 if far_a < far_b else 1
+
+
 def jump_id(key, before, after):
     """Names the price change between two neighbouring trades of a listing: the listing and the two
     timestamps (milliseconds since 1970, UTC), written as the dashboard writes numbers."""
@@ -626,7 +640,7 @@ def suspected_splits(key, trades, placed, current, answered):
                     against = sum((cost for sell, cost in current['matched_cost'].items() if sell not in matched), F(0))
                     if against < MIN_EVIDENCE:
                         still_open.append(factor)
-                still_open.sort(key=lambda f: off_by(jump / f))  # nearest the change first
+                still_open.sort(key=cmp_to_key(lambda a, b: nearer_then_smaller(jump, a, b)))
                 if still_open:
                     found.append(dict(id=name, afterDay=previous['day'], dayKey=trade['day'],
                                       priceBefore=price_before, priceAfter=trade['price'],
@@ -674,7 +688,7 @@ def settle(trades, listing, listed, infer):
     if infer and outcome['bad']:
         inferred = infer_splits(trades, placed)
         # All or nothing: without one the user switched off, the others no longer reconcile the listing.
-        if inferred and not any(is_switched_off(listing['decisions'], listing['pid'], 'inferred', s['factor'],
+        if inferred and not any(is_switched_off(listing['decisions'], listing['pid'], s['factor'],
                                                 s['afterDay'], s['dayKey']) for s in inferred):
             placed = placed + inferred
             outcome = replay(trades, factors_of(placed))
@@ -774,7 +788,7 @@ def build_ledger(rows, table, decisions):
         # it happened. A position closed before it and never traded again stays as traded.
         listed = []
         for split in splits_in_table(pid, table, stated):
-            if is_switched_off(decisions, pid, 'known', split['factor'], None, split['day']):
+            if is_switched_off(decisions, pid, split['factor'], None, split['day']):
                 continue
             if not any(t['ms'] < split['ms'] for m in members for t in m['trades']):
                 continue

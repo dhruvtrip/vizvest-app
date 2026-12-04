@@ -47,13 +47,7 @@ const sameSplit = (a: AppliedSplitNote, b: AppliedSplitNote) =>
 function toDecisions(answered: AnsweredSplit[], switchedOff: SwitchableSplit[]): SplitDecisions {
   return {
     answers: answered.map(({ suspected, factor }) => ({ id: suspected.id, factor })),
-    switchedOff: switchedOff.map(({ positionId, source, factor, afterDay, dayKey }) => ({
-      positionId,
-      source,
-      factor,
-      afterDay,
-      dayKey
-    }))
+    switchedOff: switchedOff.map(({ positionId, factor, afterDay, dayKey }) => ({ positionId, factor, afterDay, dayKey }))
   }
 }
 
