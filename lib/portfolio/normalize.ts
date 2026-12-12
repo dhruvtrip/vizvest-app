@@ -1,5 +1,5 @@
 import type { FeeEntry, NormalizedTransaction, Trading212Transaction } from '@/types/trading212'
-import { classifyAction } from '@/lib/transaction-utils'
+import { classifyAction, type TransactionKind } from '@/lib/transaction-utils'
 import { knownSecurityForIsin } from './known-splits'
 import { parseTimestamp } from './time'
 
@@ -91,6 +91,30 @@ function positionIdOf(transaction: Trading212Transaction): string | null {
   return ticker ? `ticker:${ticker}` : null
 }
 
+/** Kinds of row that belong to a company. */
+const POSITION_KINDS: ReadonlySet<TransactionKind> = new Set([
+  'buy', 'sell', 'dividend', 'split-close', 'split-open', 'split-single', 'shares-in', 'shares-out'
+])
+
+/**
+ * What a row is, from its action and, where the action alone does not say,
+ * its figures.
+ * - A sell at price 0 for a total of 0 is not a sale: Trading 212 exports the
+ *   shares given up in a takeover paid in shares that way. It is `shares-out`.
+ * - A share movement (`shares-in`, `shares-out`) that names no company or no
+ *   positive number of shares cannot be used, and is `other`: a cash transfer
+ *   between accounts, say.
+ */
+export function kindOf(transaction: Trading212Transaction): TransactionKind {
+  const kind = classifyAction(transaction.Action)
+  const shares = transaction['No. of shares']
+  if (kind === 'sell' && transaction['Price / share'] === 0 && transaction.Total === 0) return 'shares-out'
+  if (kind === 'shares-in' || kind === 'shares-out') {
+    if (!positionIdOf(transaction) || typeof shares !== 'number' || !(shares > 0)) return 'other'
+  }
+  return kind
+}
+
 /**
  * Classifies every row and expresses it in the base currency.
  * Rows in another account currency are kept but flagged, and count for nothing
@@ -101,7 +125,7 @@ export function normalizeTransactions(
   baseCurrency: string
 ): NormalizedTransaction[] {
   return transactions.map((transaction) => {
-    const kind = classifyAction(transaction.Action)
+    const kind = kindOf(transaction)
     const rowCurrency = upper(transaction['Currency (Total)'])
     const inBaseCurrency = rowCurrency === baseCurrency
     const shares = transaction['No. of shares']
@@ -118,9 +142,7 @@ export function normalizeTransactions(
       detectedBaseCurrency: baseCurrency,
       inBaseCurrency,
       totalInBaseCurrency: inBaseCurrency && typeof transaction.Total === 'number' ? transaction.Total : 0,
-      positionId: kind === 'buy' || kind === 'sell' || kind === 'dividend' || kind === 'split-close' || kind === 'split-open'
-        ? positionIdOf(transaction)
-        : null,
+      positionId: POSITION_KINDS.has(kind) ? positionIdOf(transaction) : null,
       feesInBaseCurrency,
       withholdingTaxInBaseCurrency: kind === 'dividend' ? withholdingTaxInBase(transaction, baseCurrency) : 0,
       adjustedShares: typeof shares === 'number' ? shares : 0

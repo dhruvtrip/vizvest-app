@@ -33,8 +33,8 @@ const TEXT_COLUMNS = ['Action', 'ISIN', 'Ticker', 'Name', 'Notes', 'ID'] as cons
 /** Money columns that are not fees, even though they carry a currency. */
 const NOT_A_FEE = new Set(['Price / share', 'Result', 'Total', 'Withholding tax', 'Charge amount'])
 
-/** Fee and transaction-tax columns are recognised by name, so new ones are picked up without a code change. */
-const FEE_NAME = /\b(fee|fees|tax|duty|levy)\b/i
+/** Fee, commission and transaction-tax columns are recognised by name, so new ones are picked up without a code change. */
+const FEE_NAME = /\b(fee|fees|tax|duty|levy|commission)\b/i
 
 const REQUIRED_COLUMNS = ['Action', 'Time', 'Total'] as const
 

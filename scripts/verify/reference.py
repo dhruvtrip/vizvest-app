@@ -19,7 +19,7 @@ Rules
 * Buy volume = sum of Total on buys; sell volume = sum of Total on sells.
 * Realised profit = sum of the Result column on sells, plus the Total of every
   "Result adjustment" row (cash, tied to no stock).
-* Fees = every column whose name contains fee, tax, duty or levy, except
+* Fees = every column whose name contains fee, tax, duty, levy or commission, except
   Withholding tax.
 * Dividends: Total is the net received. Withholding tax is used as is when it
   is in the base currency, otherwise multiplied by Total / (shares x price).
@@ -96,6 +96,13 @@ BUYS = {'market buy', 'limit buy', 'stop buy', 'stop limit buy'}
 SELLS = {'market sell', 'limit sell', 'stop sell', 'stop limit sell'}
 INTEREST = {'interest on cash', 'lending interest'}
 MONEY_KINDS = {'buy', 'sell', 'dividend', 'deposit', 'withdrawal', 'interest', 'adjustment'}
+SHARES_IN = {'stock distribution', 'custom stock distribution', 'spin off', 'spin-off', 'spinoff', 'stock dividend',
+             'stock dividends', 'scrip dividend', 'scrip dividends', 'transfer in'}
+SHARES_OUT = {'transfer out'}
+POSITION_KINDS = {'buy', 'sell', 'dividend', 'split-close', 'split-open', 'split-single', 'shares-in', 'shares-out'}
+# Recognised but not used yet: reported like unknown rows.
+NOT_YET_USED = {'shares-in', 'shares-out', 'split-single', 'conversion'}
+CAPITAL_RETURN_LABELS = {'return of capital', 'demerger', 'interim liquidation'}
 SPLIT_KINDS = {'split-close', 'split-open'}
 NOT_A_FEE = {'Price / share', 'Result', 'Total', 'Withholding tax', 'Charge amount'}
 WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -153,7 +160,28 @@ def kind_of(action):
         return 'split-open'
     if a == 'result adjustment':
         return 'adjustment'
+    if a in SHARES_IN:
+        return 'shares-in'
+    if a in SHARES_OUT:
+        return 'shares-out'
+    if a == 'stock split':
+        return 'split-single'
+    if a == 'currency conversion':
+        return 'conversion'
     return 'other'
+
+
+def dividend_label(action):
+    m = re.search(r'\(([^)]*)\)\s*$', (action or '').strip().lower())
+    return re.sub(r'\s+', ' ', m.group(1).strip()) if m else ''
+
+
+def is_capital_return(action):
+    if kind_of(action) != 'dividend':
+        return False
+    label = re.sub(r'[\s_]+manufactured[\s_]+payment$', '', dividend_label(action))
+    label = re.sub(r'[\s_]+non[\s_]+us$', '', label).replace('_', ' ')
+    return label in CAPITAL_RETURN_LABELS
 
 
 class Row:
@@ -208,7 +236,7 @@ def read_file(path):
         for name in names:
             if name in NOT_A_FEE or re.match(r'(?i)currency\s*\(', name):
                 continue
-            if not re.search(r'(?i)\b(fee|fees|tax|duty|levy)\b', name):
+            if not re.search(r'(?i)\b(fee|fees|tax|duty|levy|commission)\b', name):
                 continue
             amount = number(cell.get(name))
             if amount:
@@ -923,7 +951,13 @@ def calculate(rows, forced_base=None, decisions=None):
         row.in_base = row.currency == base
         row.amount = row.total if (row.in_base and row.total is not None) else F(0)
         row.fee_total = sum((a for _, a, c in row.fees if (c or row.currency) == base), F(0))
-        row.pid = company_of(row, table) if row.kind in ('buy', 'sell', 'dividend') or row.kind in SPLIT_KINDS else None
+        # A zero-price, zero-total sell gives shares up in a takeover paid in shares: no sale.
+        if row.kind == 'sell' and row.price == 0 and (row.total or F(0)) == 0:
+            row.kind = 'shares-out'
+        row.pid = company_of(row, table) if row.kind in POSITION_KINDS else None
+        # A share movement without a company or a positive number of shares cannot be used.
+        if row.kind in ('shares-in', 'shares-out') and (row.pid is None or not (row.shares and row.shares > 0)):
+            row.kind, row.pid = 'other', None
         row.result_base = None
         if row.result is not None:
             ok = row.in_base if row.result_currency == '' else row.result_currency == base
@@ -1240,7 +1274,7 @@ def calculate(rows, forced_base=None, decisions=None):
     # ---- data quality --------------------------------------------------------
     excluded, ignored, excluded_fees = Counter(), Counter(), 0
     for row in rows:
-        if row.kind == 'other':
+        if row.kind == 'other' or row.kind in NOT_YET_USED:
             ignored[row.action or '(no action)'] += 1
         elif row.kind in MONEY_KINDS:
             if not row.in_base:

@@ -18,6 +18,9 @@ export { DIVIDEND_LOOKBACK_DAYS } from './positions'
 
 const MONEY_KINDS = new Set(['buy', 'sell', 'dividend', 'deposit', 'withdrawal', 'interest', 'adjustment'])
 
+/** Kinds the engine recognises but does not use yet: reported like unknown rows. */
+const NOT_YET_USED: ReadonlySet<NormalizedTransaction['kind']> = new Set(['shares-in', 'shares-out', 'split-single', 'conversion'])
+
 /**
  * How far below zero the running cash balance may dip before it counts as
  * proof of missing history. Amounts are rounded to the cent row by row, so a
@@ -98,7 +101,7 @@ function assessQuality(transactions: NormalizedTransaction[], baseCurrency: stri
   for (const transaction of transactions) {
     // A split row with a partner is used by the ledger; the others are counted there.
     if (transaction.kind === 'split-close' || transaction.kind === 'split-open') continue
-    if (transaction.kind === 'other') {
+    if (transaction.kind === 'other' || NOT_YET_USED.has(transaction.kind)) {
       const action = transaction.Action || '(no action)'
       ignored.set(action, (ignored.get(action) ?? 0) + 1)
       continue
