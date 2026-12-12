@@ -134,7 +134,9 @@ export function DividendSection({ positionId, className }: DividendSectionProps)
               label="Payments"
               value={<AnimatedCount value={summary.paymentCount} />}
               sub={
-                summary.paymentCount === 1
+                summary.paymentCount === 0
+                  ? 'Reversals only'
+                  : summary.paymentCount === 1
                   ? 'One payment'
                   : `Average ${formatCurrency(summary.averagePayment, baseCurrency)} net`
               }
