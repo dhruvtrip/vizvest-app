@@ -77,22 +77,22 @@ Google says optimising for its AI features is ordinary SEO: crawlable server HTM
 - **FAQPage schema.** Google stopped showing FAQ rich results in May 2026. The existing markup is harmless; do not add more for that reason.
 - **Never** add hidden text or instructions aimed at AI systems in pages, JSON-LD or llms.txt.
 
-### Grounding check
+### Search visibility check
 
-Run the same six searches every 30 days and log whether Vizvest is named or vizvest.cc is cited. A handful of searches is a snapshot, not a ranking: results vary by model, place and session.
+Run the same six searches every 30 days and log whether Vizvest is named or vizvest.cc is cited. These are web results standing in for AI citations, not assistant answers; a handful of searches is a snapshot, not a ranking, and different search tools give different results, so name the tool. Try the same questions in ChatGPT, Claude and Perplexity by hand for the real picture.
 
-| Query | Type | 12 Dec 2026 |
-|---|---|---|
-| Vizvest Trading 212 | Brand | Not found |
-| vizvest.cc review | Brand | Not found |
-| trading 212 charges commission fx fee | Category | Not cited (Trading 212 help centre, Wise, forums) |
-| trading 212 csv export | Category | Not cited (help centre, community, Sharesight, Snowball) |
-| best free trading 212 portfolio tracker | Use case | Not cited (Sharesight, Tracker 212 on Product Hunt, community threads) |
-| how to track trading 212 dividends by month | Use case | Not cited (community threads, GitHub tools, Digrin) |
+| Query | Type | 12 Dec 2026, built-in web search | 12 Dec 2026, Firecrawl web search |
+|---|---|---|---|
+| Vizvest Trading 212 | Brand | Not found | #1 (trading history guide) and #5 (`/articles`) |
+| vizvest.cc review | Brand | Not found | Not in the top 10 (vest reviews) |
+| trading 212 charges commission fx fee | Category | Not cited (help centre, Wise, forums) | Not cited (community, Reddit, YouTube, BrokerChooser) |
+| trading 212 csv export | Category | Not cited (help centre, community, Sharesight, Snowball) | Not cited (help centre, Reddit, Chrome Web Store, comparison sites) |
+| best free trading 212 portfolio tracker | Use case | Not cited (Sharesight, Tracker 212, community) | Not cited (Reddit, Openbook, Stock Unlock, Portseido) |
+| how to track trading 212 dividends by month | Use case | Not cited (community, GitHub tools, Digrin) | #10 (dividend tracker guide) |
 
-Next check: 11 Jan 2027. The search tool used is US-only, so UK results may differ.
+Next check: 11 Jan 2027. Both tools may be US-only, so UK results may differ. No snippet stated anything false about Vizvest.
 
-These searches don't know the brand at all. What changes that is off-site: answering questions in the Trading 212 community and on Reddit where Vizvest genuinely helps, a Product Hunt listing (a competitor has one), and listings on comparison sites. Add each profile to `sameAs`.
+The brand is findable by name but absent from the category searches people actually make. What changes that is off-site: answering questions in the Trading 212 community and on Reddit where Vizvest genuinely helps, a Product Hunt listing (a competitor has one), and listings on comparison sites. Add each profile to `sameAs`.
 
 ## Project SEO skills
 

@@ -21,13 +21,13 @@ Groups queries by how search engines actually rank them (shared results), not by
 - **No tax topics.** Drop any query about tax rates, allowances, capital gains, tax reporting or ISA tax treatment, however large. Withholding tax only as data in the export.
 - Only topics Vizvest can genuinely help with, or that a Trading 212 investor needs to use the export. Do not plan pages implying features the product lacks (unrealised P&L, market value, live prices, yield on cost).
 - No near-duplicate pages for keyword variants (scaled content). One strong guide beats three thin ones.
-- Budget: about 10 to 15 searches per run unless the owner asks for more.
+- Budget: about 25 searches per run (one per query clustered), or cluster only the owner's top queries; ask before going further.
 
 ## Process
 
 ### 1. Collect candidate queries
 - From the export: queries with impressions but no page that answers them well, and queries where a Vizvest page ranks below position 10.
-- From search: related searches, People Also Ask, and question forms (how, what, why, can I, vs) around "Trading 212" plus the seed. Label each query's source: `search-console`, `serp-paa`, `serp-related`, `inferred`.
+- From search: question forms (how, what, why, can I, vs) around "Trading 212" plus the seed. Firecrawl search returns web results only (no People Also Ask or related searches). Label each query's source: `search-console` or `inferred`.
 - Normalise (lowercase, trim), remove duplicates and navigational queries (login, app download, customer service).
 
 ### 2. Cluster by result overlap

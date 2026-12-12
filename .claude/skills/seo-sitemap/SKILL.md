@@ -43,15 +43,15 @@ user-invocable: true
 
 Google uses `lastmod` only when it is consistently accurate.
 
-- [ ] Static pages: the constant changed only when that page's content changed. A date that moves on every deploy, or `new Date()`, is a High finding.
+- [ ] Static pages: the constant changed only when the page changed in a way that matters. A date that moves on every deploy, or `new Date()`, is a High finding.
 - [ ] Home and `/articles` take the later of `HOME_UPDATED` and the newest article date; that is correct, because they list the latest guides.
-- [ ] Articles: `lastModified` moved only for a real content change. Adding a link or fixing a typo is not one (playbook rule). Compare the frontmatter date with `git log -p` for that MDX file.
+- [ ] Articles: `lastModified` is also the visible "Updated" date, so the project moves it only for content changes a reader would notice (playbook rule). Google's sitemap guidance counts changes to links as significant too, so a bump for a link change is not an error; only flag dates that move with no change at all. Compare the frontmatter date with `git log -p` for that MDX file.
 - [ ] Dates are valid W3C datetime values.
 - `changefreq` and `priority` are ignored by Google. Leave them; do not report them as errors.
 
 ## "Sitemap could not be read" in Search Console
 
-Known issue, not a site fault when the checks above pass: since about May 2026 Search Console has failed to read the XML sitemap of many Vercel-hosted sites even though the file is valid and returns 200. No cause is confirmed. In some reported cases a plain-text sitemap was read; in one test a copy of the same file hosted off Vercel was read. Vizvest's Domain property showed the www sitemap submitted 28 November 2026, never read, 0 pages (playbook, 12 December 2026).
+Known issue, not a site fault when the checks above pass: since about May 2026 Search Console has failed to read the XML sitemap of many Vercel-hosted sites even though the file is valid and returns 200. No cause is confirmed; the evidence is community reports, not an official statement. In one a plain-text sitemap was read ([shellhaul.xyz report](https://community.vercel.com/t/google-search-console-cannot-read-sitemap-although-public-xml-fetch-succeeds/51201)); in another the same bytes hosted off Vercel were read within minutes ([cross-host test](https://community.vercel.com/t/gsc-cannot-read-any-sitemap-served-from-vercel-cross-host-experiment-isolates-the-platform/48266)). Vizvest's Domain property showed the www sitemap submitted 28 November 2026, never read, 0 pages (playbook, 12 December 2026).
 
 Before blaming Google, confirm with the checks above that the file is valid, served 200 with the right type, and served the same to a Googlebot user agent:
 
@@ -64,7 +64,7 @@ curl -sI -A "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.
 1. URL Inspection: paste `https://www.vizvest.cc/sitemap.xml`, choose **Test live URL**. A pass means Google can fetch it; the status is stale.
 2. Sitemaps: submit `https://www.vizvest.cc/sitemap.txt` alongside the XML entry. Optionally remove the XML entry and resubmit it as `https://www.vizvest.cc/sitemap.xml?v=2` to force a fresh fetch (playbook).
 3. Indexing > Pages: check indexed URLs directly. Google also finds the sitemaps through robots.txt, so indexing can progress while the sitemap status stays wrong.
-4. Record the date and result in `docs/seo-playbook.md` under Search Console.
+4. Record the date and result in `docs/seo-playbook.md` under Search Console. When run inside an audit, put this in the audit's owner actions instead of editing the playbook.
 
 Hosting a copy off Vercel is an owner decision (it adds a second host to maintain); mention it only as an option with the one-test evidence above.
 

@@ -13,9 +13,9 @@ user-invocable: true
 |---|---|---|
 | Every page | `Organization` (`#organization`, logo, `sameAs`) + `WebSite` (`#website`) in one `@graph` | `app/layout.tsx` (`siteJsonLd`) |
 | `/` | `WebApplication` (`#app`, free `Offer`, `featureList`) + `FAQPage` from `components/landing/faq-data.ts` | `app/page.tsx` |
-| `/articles` | `CollectionPage` | `app/articles/page.tsx` |
-| `/articles/<slug>` | `BlogPosting` + `BreadcrumbList` in a `@graph`; `FAQPage` from frontmatter `faqs` | `app/articles/[slug]/page.tsx` |
-| `/about` | `AboutPage` + `Person` | `app/about/page.tsx` |
+| `/articles` | `CollectionPage` + `BreadcrumbList` | `app/articles/page.tsx` |
+| `/articles/<slug>` | `BlogPosting` + `BreadcrumbList` in a `@graph`; `FAQPage` from frontmatter `faqs` (the page renders them when the body has no FAQ section: `needsRenderedFaqs()` in `lib/articles.ts`) | `app/articles/[slug]/page.tsx` |
+| `/about` | `AboutPage` + `Person` + `BreadcrumbList` | `app/about/page.tsx` |
 
 IDs come from `ORGANIZATION_ID` and `WEBSITE_ID` in `lib/site.ts`; pages reference them by `@id` instead of repeating the entity. Article JSON-LD sits inside the first `div` on purpose (PostHog inserts scripts before the first `body > script`); keep it there.
 
@@ -40,7 +40,7 @@ Fetch server HTML with `curl -s` (JSON-LD must be in it without JavaScript) and 
 
 | Type | Status | What to do here |
 |---|---|---|
-| `FAQPage` | FAQ rich results retired for all sites on 7 May 2026 | Keep the existing markup (it matches visible content and is harmless). Do not add new FAQPage for a SERP benefit, and do not claim it helps AI citations. Rate at Info, never Critical. Use `QAPage` only for genuine user Q&A, which Vizvest does not have. |
+| `FAQPage` | FAQ rich results retired for all sites on 7 May 2026 | Keep the existing markup (it matches visible content and is harmless). Do not add new FAQPage for a SERP benefit, and do not claim it helps AI citations. The retired rich result is a Low note; markup for questions the page does not show is High. Use `QAPage` only for genuine user Q&A, which Vizvest does not have. |
 | `HowTo` | Rich results removed September 2023 | Never recommend. Step-by-step guides use clear H2s and numbered lists instead. |
 | `BreadcrumbList` | Supported; shown on desktop only since January 2025 | Keep. |
 | `BlogPosting`, `Organization`, `WebSite`, `WebApplication`, `Person`, `AboutPage`, `CollectionPage` | Supported vocabulary | Keep accurate. |

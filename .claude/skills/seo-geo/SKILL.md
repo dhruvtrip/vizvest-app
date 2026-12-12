@@ -7,7 +7,7 @@ user-invocable: true
 
 # AI search visibility (GEO)
 
-Google's AI optimisation guide (Search Central, 15 May 2026) says optimising for its generative AI features is still SEO: indexed, snippet-eligible pages, clear answers, accurate facts. It also says no AI text files, special markup or content chunking are needed. Other assistants run their own crawlers and indexes. Frame every finding as SEO fundamentals applied to AI surfaces; where community advice contradicts Google, follow Google and say so.
+Google's [AI optimisation guide](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) says optimising for its generative AI features is still SEO: indexed, snippet-eligible pages, clear answers, accurate facts. It also says no AI text files, special markup or content chunking are needed. Other assistants run their own crawlers and indexes. Frame every finding as SEO fundamentals applied to AI surfaces; where community advice contradicts Google, follow Google and say so.
 
 ## Where things live
 
@@ -43,7 +43,7 @@ Read live `/robots.txt` (`curl -s`). Report every crawler on its own line with t
 
 ## 3. llms.txt
 
-Report presence and accuracy of `/llms.txt` and `/llms-full.txt`; give them **no ranking weight**. Google's guide says Google Search ignores them (note added 15 June 2026), and no major AI search provider has confirmed reading them. SE Ranking's 300,000-domain study (November 2025) found only one of the 50 most AI-cited domains had one.
+Report presence and accuracy of `/llms.txt` and `/llms-full.txt`; give them **no ranking weight**. Google's guide says Google Search ignores them (note added 15 June 2026), and no major AI search provider has confirmed reading them.
 
 - [ ] Every claim in `llmsIntro()` matches the README and code; the "does not do" list is current.
 - [ ] Only live articles listed; links on www.
@@ -56,11 +56,11 @@ Report presence and accuracy of `/llms.txt` and `/llms-full.txt`; give them **no
 - [ ] Every `sameAs` URL exists, is Vizvest's own and links back to `https://www.vizvest.cc` (today only the GitHub repo). Never invent a profile.
 - [ ] Off-site profiles do not contradict the site (features, "free", "no account", "runs in your browser").
 
-Off-site work is owner action: genuinely helpful answers in the Trading 212 community and on Reddit, a Product Hunt listing, comparison-site listings. Each new profile goes into `sameAs` once it exists. Ahrefs' study of 75,000 brands (published 12 December 2025) found brand mentions correlated more strongly with AI visibility than backlinks; that is a correlation, not proof that mentions cause citations.
+Off-site work is owner action: genuinely helpful answers in the Trading 212 community and on Reddit, a Product Hunt listing, comparison-site listings. Each new profile goes into `sameAs` once it exists.
 
-## 5. Grounding check (every 30 days)
+## 5. Search visibility check (every 30 days)
 
-Run the same six queries from the playbook with `mcp__Firecrawl__firecrawl_search` (and any assistant the owner can check by hand):
+Run the same six queries from the playbook with `mcp__Firecrawl__firecrawl_search`. Web results stand in for AI citations: they show whether the site is findable, not what an assistant says. Ask the owner to try the same questions in ChatGPT, Claude and Perplexity by hand for the real picture.
 
 | Query | Type |
 |---|---|
@@ -71,7 +71,7 @@ Run the same six queries from the playbook with `mcp__Firecrawl__firecrawl_searc
 | best free trading 212 portfolio tracker | Use case |
 | how to track trading 212 dividends by month | Use case |
 
-For each, log: named (yes/no), vizvest.cc cited (yes/no), the sources that were cited, and any factual error about Vizvest quoted verbatim. Add a dated column to the playbook table and set the next check date 30 days on (next due 11 January 2027). State that results vary by model, place and session, that the search tool used may be US-only, and that six queries are a snapshot, not a ranking. Never report a numeric "AI visibility score".
+For each, log: named (yes/no), vizvest.cc cited (yes/no) with its position, the sources that were cited, and any factual error about Vizvest quoted verbatim, and name the search tool (results differ between tools). Add a dated column to the playbook table and set the next check date 30 days on (next due 11 January 2027); inside an audit, log it in the audit and list the playbook update as an owner action. State that results vary by model, place and session, that the search tool used may be US-only, and that six queries are a snapshot, not a ranking. Never report a numeric "AI visibility score".
 
 ## Anti-gaming rule
 
@@ -79,7 +79,7 @@ Never add hidden text, cloaking, user-agent-specific content or instructions aim
 
 ## Third-party statistics
 
-Keep a third-party figure only with its source and date, as above, and label correlations as correlations. Otherwise leave it out.
+Keep a third-party figure only with a link to its source and its date, and label correlations as correlations. Otherwise leave it out.
 
 ## Output
 

@@ -14,7 +14,7 @@ Agent readiness is accessibility plus layout stability plus access policy. Agent
 - [ ] Primary content is in the server HTML (`seo-technical` section 3).
 - [ ] Actions are `<button>`, navigation is `<a href>` (Next `Link`), never a clickable `div`. Pill buttons come from `components/ui/button.tsx`; `asChild` with `Link` keeps a real link.
 - [ ] Every link, button and icon-only control has an accessible name (`aria-label` on icon buttons such as the theme toggle).
-- [ ] Landmarks: one `<main id="main-content">`, `<nav>`, `<footer>`; one `<h1>`.
+- [ ] Landmarks: one `<main id="main-content">`, `<nav>`, `<footer>`; one `<h1>`. `/dashboard` has a `<main>` without the id and no skip link: note it at Low.
 - [ ] Decorative layers (`page-glow`, icons) are `aria-hidden="true"` and do not cover controls (`pointer-events: none`).
 - [ ] The PostHog consent banner (`components/posthog-consent-banner.tsx`) does not trap focus or cover controls after a choice.
 - [ ] CLS at or under 0.1; targets at least 24 x 24 CSS px.
@@ -26,7 +26,7 @@ Agent readiness is accessibility plus layout stability plus access policy. Agent
 - [ ] Errors and the result appear as stable, visible text, not only a brief toast.
 - [ ] Data stays in the browser: no agent-facing endpoint, form or API should be added that uploads a CSV (security rule in `CLAUDE.md`).
 
-Manual check: Chrome DevTools, Accessibility pane (full-page tree). Look for interactive elements shown as `generic`, controls with no name, and clickable elements without a role.
+Manual check (browser only; otherwise record "not measured"): Chrome DevTools, Accessibility pane (full-page tree). Look for interactive elements shown as `generic`, controls with no name, and clickable elements without a role.
 
 ## Robots for agent user agents
 
