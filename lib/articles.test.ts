@@ -108,3 +108,13 @@ describe('needsRenderedFaqs', () => {
     }
   })
 })
+
+describe('FAQ count', () => {
+  it('gives every article 4 to 6 FAQs (playbook rule)', () => {
+    for (const article of getArticles(new Date('2100-01-01T00:00:00Z'))) {
+      const count = article.faqs?.length ?? 0
+      expect(count, article.slug).toBeGreaterThanOrEqual(4)
+      expect(count, article.slug).toBeLessThanOrEqual(6)
+    }
+  })
+})

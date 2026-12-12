@@ -3,8 +3,12 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   // Basic security headers on every response (Vercel already sends HSTS).
-  // No Content-Security-Policy yet: it must allow the /ingest proxy, Vercel
-  // Analytics, inline JSON-LD and inline CSS, so test one on a preview first.
+  // The Content-Security-Policy is report-only: browsers log violations in the
+  // console but block nothing. Everything the site loads is same-origin
+  // (PostHog through /ingest, Vercel Analytics and Speed Insights under
+  // /_vercel); 'unsafe-inline' covers Next.js's inline scripts, JSON-LD and
+  // the inlined stylesheet. Switch the header name to Content-Security-Policy
+  // once production shows no violations.
   async headers() {
     return [
       {
@@ -14,6 +18,22 @@ const nextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+          {
+            key: 'Content-Security-Policy-Report-Only',
+            value: [
+              "default-src 'self'",
+              "script-src 'self' 'unsafe-inline'",
+              "style-src 'self' 'unsafe-inline'",
+              "img-src 'self' data: blob:",
+              "font-src 'self' data:",
+              "connect-src 'self'",
+              "worker-src 'self' blob:",
+              "frame-ancestors 'self'",
+              "base-uri 'self'",
+              "form-action 'self'",
+              "object-src 'none'",
+            ].join('; '),
+          },
         ],
       },
     ]
