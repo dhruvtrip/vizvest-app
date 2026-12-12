@@ -35,6 +35,6 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: '*', allow: '/', disallow: DISALLOW },
       { userAgent: NAMED_CRAWLERS, allow: '/', disallow: DISALLOW },
     ],
-    sitemap: absoluteUrl('/sitemap.xml'),
+    sitemap: [absoluteUrl('/sitemap.xml'), absoluteUrl('/sitemap.txt')],
   }
 }

@@ -45,6 +45,8 @@ export function llmsIntro(): string[] {
     `- [About](${absoluteUrl('/about')}): who makes Vizvest and how the guides are written.`,
     `- [Privacy policy](${absoluteUrl('/privacy')}): how data is handled.`,
     `- [Terms of use](${absoluteUrl('/terms')}): disclaimer, no advice, no warranty.`,
+    `- [Full text of every guide](${absoluteUrl('/llms-full.txt')}): this file plus each guide in plain text.`,
+    `- [Sitemap](${absoluteUrl('/sitemap.txt')}): every page, one URL per line.`,
     '',
   ]
 }
