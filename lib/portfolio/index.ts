@@ -5,7 +5,17 @@ import { buildLedger, ratioLabel } from './ledger'
 import { conversionFeeFromTotal, conversionFeeKnown, detectBaseCurrency, feesOf, normalizeTransactions } from './normalize'
 import { buildPositions } from './positions'
 import { compareText } from './text'
-import type { DataQuality, HistoryCheck, Portfolio, Position, SplitDecisions, SplitRatio, SuspectedSplit } from './types'
+import { daysBetween } from './time'
+import type {
+  DataQuality,
+  ExportCategories,
+  HistoryCheck,
+  Portfolio,
+  Position,
+  SplitDecisions,
+  SplitRatio,
+  SuspectedSplit
+} from './types'
 
 export * from './types'
 export {
@@ -78,6 +88,30 @@ function cashShortfall(transactions: NormalizedTransaction[]): HistoryCheck['cas
 }
 
 const MISSING_HISTORY = new Set(['shortfall', 'mismatch', 'dividend', 'untraded'])
+
+/** Rows of each category an export can leave out, and how long the file shows shares held. */
+function exportCategories(transactions: NormalizedTransaction[], positions: Position[], lastDay: string): ExportCategories {
+  const rowCounts = { trades: 0, deposits: 0, dividends: 0, interest: 0 }
+  const firstBuy = new Map<string, string>()
+  const lastSell = new Map<string, string>()
+  for (const { kind, positionId, when } of transactions) {
+    if (kind === 'buy' || kind === 'sell') rowCounts.trades++
+    else if (kind === 'deposit') rowCounts.deposits++
+    else if (kind === 'dividend') rowCounts.dividends++
+    else if (kind === 'interest') rowCounts.interest++
+    if (!positionId || !when) continue
+    const day = when.dayKey
+    if (kind === 'buy' && (!firstBuy.has(positionId) || day < firstBuy.get(positionId)!)) firstBuy.set(positionId, day)
+    if (kind === 'sell' && (!lastSell.has(positionId) || day > lastSell.get(positionId)!)) lastSell.set(positionId, day)
+  }
+  let longestHoldingDays = 0
+  for (const position of positions) {
+    const from = firstBuy.get(position.id)
+    const to = position.status === 'holding' ? lastDay : position.status === 'closed' ? lastSell.get(position.id) : undefined
+    if (from && to && to > from) longestHoldingDays = Math.max(longestHoldingDays, daysBetween(from, to))
+  }
+  return { ...rowCounts, longestHoldingDays }
+}
 
 function checkHistory(
   transactions: NormalizedTransaction[],
@@ -234,7 +268,8 @@ export function buildPortfolio(
         })
         .sort((a, b) => compareText(a.dayKey, b.dayKey) || compareText(a.ticker, b.ticker) || compareText(a.id, b.id)),
       unpairedSplitRows,
-      history: checkHistory(transactions, positions, rowQuality)
+      history: checkHistory(transactions, positions, rowQuality),
+      categories: exportCategories(transactions, positions, end)
     }
   }
 }

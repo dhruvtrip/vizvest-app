@@ -128,5 +128,30 @@ export const INCOME_AND_CASH_SCENARIOS: Scenario[] = [
         rows: [{ ...buy('2024-11-02 10:00:00', ACME, 4, 200, { extra: { 'Finra fee': 0.02, 'Currency (Finra fee)': 'EUR' } }), ID: 'B1' }]
       }
     ]
+  },
+  {
+    name: 'export without deposits',
+    files: [{
+      rows: [
+        buy('2023-01-03 10:00:00', ACME, 10, 100),
+        sell('2023-05-03 10:00:00', ACME, 4, 120, 80),
+        buy('2023-06-03 10:00:00', GLOBEX, 3, 40),
+        dividend('2023-07-01 08:00:00', GLOBEX, 1.2, { shares: 3 })
+      ]
+    }]
+  },
+  {
+    name: 'long holding without dividends or interest',
+    files: [{
+      rows: [
+        deposit('2022-01-02 09:00:00', 5000),
+        buy('2022-01-03 10:00:00', ACME, 10, 100),
+        buy('2022-02-03 10:00:00', GLOBEX, 10, 10),
+        sell('2023-04-03 10:00:00', GLOBEX, 10, 12, 20),
+        sell('2023-04-04 10:00:00', ACME, 2, 110, 20),
+        // Still held, but a sell of a stock whose shares the file never shows bought: unknown, not measured.
+        sell('2023-05-04 10:00:00', { isin: 'XX0000000003', ticker: 'INIT', name: 'Initech' }, 2, 10, 4)
+      ]
+    }]
   }
 ]

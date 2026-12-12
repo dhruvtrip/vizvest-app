@@ -69,6 +69,10 @@ Rules
   before it proves that part of the history is missing.
 * The account's cash can never be below zero. When the running total of the
   rows goes more than 1 below, the file starts after the account did.
+* categories counts trades, deposits, dividends and interest rows (any
+  currency): an export can be made without any of those categories.
+  categories.longestHoldingDays: the most days from a company's first buy to its
+  last sale (closed) or the file's last day (held).
 """
 import csv
 import json
@@ -1420,6 +1424,26 @@ def calculate(rows, forced_base=None, decisions=None):
     missing_history = sum(1 for p in out_positions.values() if p['partialReason'] in MISSING_HISTORY)
 
     dated = [r.when for r in rows if r.when]
+    last_day = max(dated).strftime('%Y-%m-%d') if dated else ''
+
+    # Categories an export can be made without, and the longest the file shows a company held:
+    # first buy to last sale, or to the file's last day while held.
+    row_counts = dict(trades=sum(1 for r in rows if r.kind in ('buy', 'sell')),
+                      deposits=sum(1 for r in rows if r.kind == 'deposit'),
+                      dividends=sum(1 for r in rows if r.kind == 'dividend'),
+                      interest=sum(1 for r in rows if r.kind == 'interest'))
+    first_buy, last_sell = {}, {}
+    for r in rows:
+        if r.pid and r.when and r.kind == 'buy':
+            first_buy[r.pid] = min(first_buy.get(r.pid, r.day), r.day)
+        if r.pid and r.when and r.kind == 'sell':
+            last_sell[r.pid] = max(last_sell.get(r.pid, r.day), r.day)
+    longest_holding = 0
+    for pid, p in out_positions.items():
+        start = first_buy.get(pid)
+        end = last_day if p['status'] == 'holding' else last_sell.get(pid) if p['status'] == 'closed' else None
+        if start and end and end > start:
+            longest_holding = max(longest_holding, days_between(start, end))
     return dict(
         baseCurrency=base,
         rowCount=len(rows),
@@ -1445,6 +1469,7 @@ def calculate(rows, forced_base=None, decisions=None):
                      history=dict(incomplete=cash_shortfall is not None or missing_history > 0,
                                   cashChecked=cash_checked, cashShortfall=cash_shortfall,
                                   positionsMissingHistory=missing_history),
+                     categories=dict(row_counts, longestHoldingDays=longest_holding),
                      unconvertedTaxRows=unconverted, excludedFeeRows=excluded_fees,
                      capitalReturnRows=len(capital_rows),
                      taxExemptedRows=sum(1 for r in dividend_rows if is_tax_exempted(r.action)),

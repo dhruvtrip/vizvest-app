@@ -143,7 +143,8 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
       capitalReturnRows: portfolio.quality.capitalReturnRows,
       taxExemptedRows: portfolio.quality.taxExemptedRows,
       conversionRows: portfolio.quality.conversionRows,
-      conversionFeesFromTotal: portfolio.quality.conversionFeesFromTotal
+      conversionFeesFromTotal: portfolio.quality.conversionFeesFromTotal,
+      categories: portfolio.quality.categories
     }
   }
 }

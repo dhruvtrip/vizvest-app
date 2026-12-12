@@ -231,6 +231,25 @@ export interface HistoryCheck {
   positionsMissingHistory: number
 }
 
+/**
+ * Rows of the categories an export can be made without (Trading 212 lets the
+ * user untick orders, deposits and withdrawals, dividends and interest), in
+ * any currency. None of a category may mean the export left it out; it never
+ * proves that it did.
+ */
+export interface ExportCategories {
+  trades: number
+  deposits: number
+  dividends: number
+  interest: number
+  /**
+   * The longest stretch in days over which the file shows a company held: from
+   * its first buy to its last sale, or to the file's last day while still held.
+   * Positions the file cannot place as held or closed are left out. Zero without any.
+   */
+  longestHoldingDays: number
+}
+
 /** Everything the dashboard should tell the user about rows it could not use in full. */
 export interface DataQuality {
   /** Rows in another account currency, left out of every money figure. */
@@ -260,6 +279,7 @@ export interface DataQuality {
   conversionRows: number
   /** Conversion rows whose fee was read from their Total (`conversionFeeFromTotal`). */
   conversionFeesFromTotal: number
+  categories: ExportCategories
 }
 
 export interface Portfolio {

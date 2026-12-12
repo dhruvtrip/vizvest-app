@@ -91,6 +91,12 @@ export interface PartialDataWarning {
   isPartialData: boolean
   /** True when the file spends more cash than it shows coming in, so it starts after the account did. */
   startsLate: boolean
+  /**
+   * True when the file has trades but not one deposit. It may have been
+   * exported without deposits and withdrawals, so a cash shortfall need not
+   * mean that it starts late.
+   */
+  noDeposits: boolean
   /** Ids of the affected positions (see `Position.id`). */
   affectedPositionIds: string[]
   /** Display tickers of the affected positions, in the same order. */

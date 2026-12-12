@@ -223,6 +223,23 @@ export function getDataNotes(quality: DataQuality, baseCurrency: string): string
     )
   }
 
+  const { categories } = quality
+  // With a cash shortfall the partial-data notice says this already.
+  if (categories.trades > 0 && categories.deposits === 0 && quality.history.cashShortfall === null) {
+    notes.push(`The file has trades but no deposits. ${NO_DEPOSITS_CAUSE} ${EVERY_CATEGORY}`)
+  }
+  if (
+    categories.deposits > 0 &&
+    categories.dividends === 0 &&
+    categories.interest === 0 &&
+    categories.longestHoldingDays >= LONG_HOLDING_DAYS
+  ) {
+    notes.push(
+      'The file has no dividends and no interest, though it shows shares held for over a year. ' +
+        `That can be right, but if you expected some, it may have been exported without those categories. ${EVERY_CATEGORY}`
+    )
+  }
+
   if (quality.conversionFeesFromTotal > 0) {
     notes.push(
       `The fee on ${plural(quality.conversionFeesFromTotal, 'currency conversion', 'currency conversions')} is read from ` +
@@ -263,6 +280,13 @@ export function describeCapitalReturned(amount: number, currency: string): strin
 }
 
 const MISSING_CAUSE = 'Either some were bought before the file starts, or a stock split is missing from it.'
+
+/** Holding this long without a dividend or interest row is worth a word: the export may have left them out. */
+const LONG_HOLDING_DAYS = 365
+
+const NO_DEPOSITS_CAUSE =
+  'It may have been exported without the Transactions category (deposits and withdrawals), which Trading 212 lets you untick.'
+const EVERY_CATEGORY = 'To be sure, export again with every category ticked.'
 
 /** Why this position's history is incomplete, in a sentence or two. Empty when the file raises no doubt. */
 export function getPositionPartialExplanation(position: Position): string {
@@ -309,6 +333,7 @@ export function detectPartialData(portfolio: Portfolio): PartialDataWarning {
   return {
     isPartialData: affected.length > 0 || history.incomplete,
     startsLate: history.cashShortfall !== null,
+    noDeposits: portfolio.quality.categories.trades > 0 && portfolio.quality.categories.deposits === 0,
     affectedPositionIds: affected.map((position) => position.id),
     affectedTickers: affected.map((position) => position.ticker),
     reasons: affected.map((position) => `${position.ticker}: ${getPositionPartialExplanation(position)}`),
@@ -322,7 +347,14 @@ export function getPartialDataExplanation(warning: PartialDataWarning): string {
   const { start, end } = warning.dateRange
   const count = warning.affectedPositionIds.length
   const parts = [`This data covers ${formatDay(start)} to ${formatDay(end)}.`]
-  if (warning.startsLate) {
+  if (warning.startsLate && warning.noDeposits) {
+    // Without deposits, money spent but never paid in may only mean the deposits were left out.
+    parts.push(
+      'It shows money spent but no deposits at all. Either it does not go back to the start of your account, ' +
+        'or it was exported without the Transactions category (deposits and withdrawals), which Trading 212 lets you untick. ' +
+        EVERY_CATEGORY
+    )
+  } else if (warning.startsLate) {
     parts.push('It does not go back to the start of your account: it shows more money spent than paid in.')
   }
   if (count > 0) {
