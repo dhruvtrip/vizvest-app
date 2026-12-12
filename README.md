@@ -22,8 +22,8 @@ So I built Vizvest, the dashboard I wished Trading 212 had. Drop in your CSV exp
 - Dividends by month and quarter, net of the tax withheld at source.
 - A per-stock page with the full buy, sell and dividend history of any holding.
 - Trading activity with a day-by-day heatmap, streaks, your busiest month and your win rate.
-- Multi-file uploads. Trading 212 caps exports at 12 months per file, so you can drop several at once. Vizvest merges them, removes overlapping transactions and asks you to pick a base currency if the files disagree.
-- Currency normalisation. Vizvest detects your base currency and converts every row at the FX rate already in the CSV, pence included.
+- Multi-file uploads. Trading 212 caps exports at 12 months per file, so you can drop several at once. Vizvest merges them, removes overlapping transactions and asks you to pick a base currency if the files use more than one account currency. Rows in the other currencies are left out and listed, because the exports hold no rate to convert them exactly.
+- Currencies. Totals stay in your account currency, exactly as Trading 212 converted each row, and share prices show in their own currency, pence included.
 - Partial export detection. You get a warning when sells outrun buys, which usually means the export window is too short.
 - Light and dark themes.
 - No backend. Nothing is uploaded or stored, and refreshing the page clears your data.

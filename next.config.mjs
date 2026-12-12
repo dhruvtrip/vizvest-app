@@ -2,6 +2,22 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Basic security headers on every response (Vercel already sends HSTS).
+  // No Content-Security-Policy yet: it must allow the /ingest proxy, Vercel
+  // Analytics, inline JSON-LD and inline CSS, so test one on a preview first.
+  async headers() {
+    return [
+      {
+        source: '/:path*',
+        headers: [
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+        ],
+      },
+    ]
+  },
   // Article pages, the sitemap, RSS and llms.txt read content/articles at
   // request time when they revalidate (scheduled articles go live that way),
   // so the MDX files have to ship with the server functions.

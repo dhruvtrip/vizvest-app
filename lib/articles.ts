@@ -148,3 +148,14 @@ export function getLatestArticleDate(now: Date = new Date()): Date | undefined {
   const times = getArticles(now).map((a) => new Date(a.lastModified ?? a.date).getTime())
   return times.length > 0 ? new Date(Math.max(...times)) : undefined
 }
+
+/**
+ * Whether the article page must render the frontmatter FAQs itself. FAQPage
+ * markup has to match questions the reader can see, so when the body has no
+ * "Frequently asked questions" section of its own, the page shows them.
+ */
+export function needsRenderedFaqs(content: string, faqs: ArticleMeta['faqs']): boolean {
+  if (!faqs || faqs.length === 0) return false
+  return !/^#{1,2}\s+Frequently asked questions\s*$/im.test(content)
+}
+

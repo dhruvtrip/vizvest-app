@@ -7,10 +7,10 @@ import { ArrowLeft } from '@/components/icons'
 import { Button } from '@/components/ui/button'
 import { Reveal } from '@/components/motion/reveal'
 import { Navbar, Footer } from '@/components/landing'
-import { getMDXComponents } from '@/components/articles/mdx-components'
+import { getMDXComponents, prose } from '@/components/articles/mdx-components'
 import { ArticleCard } from '@/components/articles/article-card'
 import { TableOfContents } from '@/components/articles/table-of-contents'
-import { getArticleBySlug, getAllSlugs, getHeadings, getRelatedArticles } from '@/lib/articles'
+import { getArticleBySlug, getAllSlugs, getHeadings, getRelatedArticles, needsRenderedFaqs } from '@/lib/articles'
 import { pageMetadata } from '@/lib/metadata'
 import { ORGANIZATION_ID, SITE_NAME, WEBSITE_ID, absoluteUrl } from '@/lib/site'
 
@@ -63,7 +63,8 @@ export default async function ArticlePage({ params }: Props) {
   const { meta, content } = result
   const url = absoluteUrl(`/articles/${slug}`)
   const related = getRelatedArticles(slug)
-  const headings = getHeadings(content)
+  const showFaqs = needsRenderedFaqs(content, meta.faqs)
+  const headings = [...getHeadings(content), ...(showFaqs ? [{ id: 'faqs', text: 'Frequently asked questions' }] : [])]
   const liveSlugs = new Set(getAllSlugs())
   const updated = meta.lastModified && meta.lastModified > meta.date ? meta.lastModified : undefined
 
@@ -193,6 +194,22 @@ export default async function ArticlePage({ params }: Props) {
                   options={{ mdxOptions: { remarkPlugins: [remarkGfm] } }}
                 />
               </div>
+
+              {/* FAQPage markup must match visible questions: show the frontmatter
+                  FAQs when the body has no FAQ section of its own. */}
+              {showFaqs && meta.faqs && (
+                <section aria-labelledby="faqs" className="mt-14">
+                  <h2 id="faqs" className={prose.h2}>
+                    Frequently asked questions
+                  </h2>
+                  {meta.faqs.map((faq) => (
+                    <div key={faq.question}>
+                      <h3 className={prose.h3}>{faq.question}</h3>
+                      <p className={prose.p}>{faq.answer}</p>
+                    </div>
+                  ))}
+                </section>
+              )}
             </article>
 
             {related.length > 0 && (

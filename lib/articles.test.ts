@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getArticleBySlug, getArticles, getHeadings, getHomeGuides, isLive } from './articles'
+import { getArticleBySlug, getArticles, getHeadings, getHomeGuides, isLive, needsRenderedFaqs } from './articles'
 
 describe('isLive', () => {
   const now = new Date('2026-11-17T12:00:00Z')
@@ -84,6 +84,27 @@ describe('getHeadings', () => {
       expect(ids.length, article.slug).toBeGreaterThan(2)
       expect(ids.every(Boolean), article.slug).toBe(true)
       expect(new Set(ids).size, article.slug).toBe(ids.length)
+    }
+  })
+})
+
+describe('needsRenderedFaqs', () => {
+  const faqs = [{ question: 'Q?', answer: 'A.' }]
+
+  it('renders frontmatter FAQs when the body has no FAQ section', () => {
+    expect(needsRenderedFaqs('## Summary\n\nText', faqs)).toBe(true)
+  })
+
+  it('leaves them to the body when it has its own section, and skips articles without FAQs', () => {
+    expect(needsRenderedFaqs('## Frequently asked questions\n\n### Q?', faqs)).toBe(false)
+    expect(needsRenderedFaqs('## Summary', undefined)).toBe(false)
+  })
+
+  it('makes every frontmatter question visible on every live article', () => {
+    for (const article of getArticles(new Date('2100-01-01T00:00:00Z'))) {
+      const { content, meta } = getArticleBySlug(article.slug, new Date('2100-01-01T00:00:00Z'))!
+      if (needsRenderedFaqs(content, meta.faqs)) continue
+      for (const faq of meta.faqs ?? []) expect(content, `${article.slug}: ${faq.question}`).toContain(faq.question)
     }
   })
 })
