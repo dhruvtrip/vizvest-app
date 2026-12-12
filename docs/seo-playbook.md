@@ -35,7 +35,7 @@ When a static page's content changes, update its date constant in `app/sitemap.t
 - Check Trading 212 facts against helpcentre.trading212.com and link the source. Never invent statistics or quotes; label worked examples as examples.
 - Answer the title's question in the first paragraph (AI assistants quote it), use question-style H2s, and add 4 to 6 FAQs in the frontmatter.
 - British English, no em or en dashes as punctuation, plain Markdown (GFM tables are fine).
-- Only link to articles that are already live (dated today or earlier), or the link 404s until the target goes live. Linking from an older guide to a newer, live one is fine and encouraged.
+- Link freely between guides, including to a scheduled one: a link to an article that is not live yet renders as plain text and becomes a link on its publish day (`isPendingArticleLink()` in `lib/article-links.ts`). Write the sentence so it reads well either way.
 - Only move `lastModified` for a real content change. Adding a link is not one: a fresh "Updated" date with nothing new in it is a false freshness signal.
 
 ## Publishing schedule

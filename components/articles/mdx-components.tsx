@@ -2,6 +2,7 @@ import type { MDXComponents } from 'mdx/types'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { headingId, nodeText } from '@/lib/heading-id'
+import { isPendingArticleLink } from '@/lib/article-links'
 
 /**
  * Reading type shared by articles and the privacy policy: 17/28 regular body
@@ -19,7 +20,12 @@ export const prose = {
   strong: 'font-medium text-foreground',
 }
 
-export function getMDXComponents(): MDXComponents {
+interface MDXOptions {
+  /** Slugs of live articles. A link to any other article renders as text until it goes live. */
+  liveSlugs?: ReadonlySet<string>
+}
+
+export function getMDXComponents({ liveSlugs }: MDXOptions = {}): MDXComponents {
   return {
     // The page title is the only h1, so a stray h1 in an article body becomes an h2.
     // Sections get ids so the table of contents (getHeadings) can link to them.
@@ -45,6 +51,8 @@ export function getMDXComponents(): MDXComponents {
           </a>
         )
       }
+      // A scheduled article 404s until its date: show the words, not a dead link.
+      if (isPendingArticleLink(href, liveSlugs)) return <>{children}</>
       return (
         <Link href={href ?? '#'} className={prose.link}>
           {children}

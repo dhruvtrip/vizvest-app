@@ -64,6 +64,7 @@ export default async function ArticlePage({ params }: Props) {
   const url = absoluteUrl(`/articles/${slug}`)
   const related = getRelatedArticles(slug)
   const headings = getHeadings(content)
+  const liveSlugs = new Set(getAllSlugs())
   const updated = meta.lastModified && meta.lastModified > meta.date ? meta.lastModified : undefined
 
   const jsonLd = {
@@ -188,7 +189,7 @@ export default async function ArticlePage({ params }: Props) {
               <div className="mt-10">
                 <MDXRemote
                   source={content}
-                  components={getMDXComponents()}
+                  components={getMDXComponents({ liveSlugs })}
                   options={{ mdxOptions: { remarkPlugins: [remarkGfm] } }}
                 />
               </div>
