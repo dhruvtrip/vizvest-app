@@ -24,8 +24,8 @@ interface FigureProps {
   src: string
   alt: string
   caption: string
-  width: number
-  height: number
+  width: string
+  height: string
 }
 
 interface MDXOptions {
@@ -101,6 +101,7 @@ export function getMDXComponents({ liveSlugs }: MDXOptions = {}): MDXComponents 
     hr: () => <hr className="my-12 border-0 border-t border-border" />,
     // <Figure> in MDX: an image with its real size (no layout shift) and a caption.
     // Screenshots of the dashboard use made-up data and say so in the caption.
+    // Sizes are written as strings (width="2000"): next-mdx-remote strips {expressions}.
     Figure: ({ src, alt, caption, width, height }: FigureProps) => (
       <figure className="my-8">
         {/* eslint-disable-next-line @next/next/no-img-element */}

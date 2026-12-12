@@ -21,8 +21,9 @@ describe('article figures', () => {
     const src = attr(tag, 'src')!
     expect(fs.existsSync(path.join(process.cwd(), 'public', src))).toBe(true)
     expect(attr(tag, 'alt')!.length).toBeGreaterThan(20)
-    expect(tag).toMatch(/width=\{\d+\}/)
-    expect(tag).toMatch(/height=\{\d+\}/)
+    // Strings, not {expressions}: next-mdx-remote strips JavaScript expressions.
+    expect(tag).toMatch(/width="\d+"/)
+    expect(tag).toMatch(/height="\d+"/)
     // Dashboard screenshots are made from a made-up export and must say so.
     if (src.includes('/dashboard-')) expect(attr(tag, 'caption')).toMatch(/^Example data/)
   })
@@ -32,7 +33,7 @@ describe('articleToMarkdown', () => {
   const live = new Set(['trading-212-fees-explained'])
 
   it('turns a figure into a Markdown image with its caption', () => {
-    const md = articleToMarkdown('<Figure src="/assets/guides/x.webp" alt="A chart" caption="Example data: a chart." width={10} height={5} />', live)
+    const md = articleToMarkdown('<Figure src="/assets/guides/x.webp" alt="A chart" caption="Example data: a chart." width="10" height="5" />', live)
     expect(md).toBe('![A chart](https://www.vizvest.cc/assets/guides/x.webp)\n\n*Example data: a chart.*')
   })
 
