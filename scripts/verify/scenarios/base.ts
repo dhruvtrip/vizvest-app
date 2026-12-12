@@ -1,13 +1,17 @@
 import {
   ACME,
+  CONVERSION_HEADER,
   GLOBEX,
   FULL_HEADER,
   buy,
+  conversion,
   cash,
   deposit,
   dividend,
   sell,
+  shareMovement,
   splitRows,
+  takeover,
   type Row
 } from '@/lib/portfolio/__fixtures__/csv'
 
@@ -90,4 +94,34 @@ export const BASE_SCENARIOS: Scenario[] = [
 function round2(value: number): number {
   return Math.round(value * 100) / 100
 }
+
+const INITECH = { isin: 'XX0000000003', ticker: 'INTC', name: 'Initech' }
+
+/** Rules of different areas meeting on one file: a demerger, a takeover, a transfer and a conversion. */
+export const COMBINED_SCENARIOS: Scenario[] = [
+  {
+    name: 'demerger with capital returned, takeover, transfer out and a cash conversion',
+    files: [{
+      header: CONVERSION_HEADER,
+      rows: [
+        deposit('2023-01-02 09:00:00', 5000),
+        buy('2023-01-03 10:00:00', ACME, 10, 100),
+        buy('2023-01-04 10:00:00', GLOBEX, 20, 50),
+        // Acme demerges Initech: capital paid back as a dividend, and the new shares distributed.
+        dividend('2023-03-01 08:00:00', ACME, 30, { action: 'Dividend (Demerger)' }),
+        shareMovement('Stock distribution', '2023-03-01 09:00:00', INITECH, 5),
+        dividend('2023-04-01 08:00:00', INITECH, 2.5, { shares: 5 }),
+        sell('2023-05-01 10:00:00', INITECH, 5, 12, ''),
+        // Acme sells as usual after the demerger.
+        sell('2023-05-02 10:00:00', ACME, 4, 110, 40),
+        dividend('2023-06-01 08:00:00', ACME, 6, { shares: 6 }),
+        dividend('2023-06-15 08:00:00', ACME, -6, { shares: 6, action: 'Dividend adjustment' }),
+        // Half of Globex is transferred out, the rest given up in a takeover paid in shares.
+        shareMovement('Transfer out', '2023-07-01 10:00:00', GLOBEX, 10),
+        takeover('2023-08-01 10:00:00', GLOBEX, 10),
+        conversion('2023-09-01 10:00:00', [100, 'EUR'], [108, 'USD'], 0.16)
+      ]
+    }]
+  }
+]
 

@@ -3,8 +3,11 @@ import {
   CONVERSION_FEE_MAX_SHARE,
   CONVERSION_FEE_NAME,
   type DataQuality,
+  type PartialReason,
   type Portfolio,
   type Position,
+  type ShareMovement,
+  type ShareMovementKind,
   type SplitSource,
   type StockSplit,
   type SuspectedSplit
@@ -29,6 +32,11 @@ import { formatCount, formatCurrency, formatDay, formatShares } from '@/lib/form
  * ones come from a built-in list, or are recovered when the profit figures
  * prove them. A price change that only looks like a split is never applied:
  * it is put to the user as a suspected split, to confirm or reject.
+ *
+ * Share movements: shares that arrive or leave without a trade (stock
+ * distributions, transfers, takeovers paid in shares) change the share count,
+ * but the cost of shares received is not in the file, so those positions show
+ * no cost basis.
  *
  * Unused rows: rows in another account currency and row types the dashboard
  * does not use are listed, never dropped silently.
@@ -144,7 +152,10 @@ export function getSplitExplanation(position: Position): string {
  */
 export function getShareCountBasis(position: Position, historyIncomplete: boolean): string {
   const counted =
-    'Shares bought minus shares sold in this file' + (position.splits.length > 0 ? ', restated for stock splits.' : '.')
+    'Shares bought minus shares sold in this file' +
+    (position.sharesReceived > 0 ? ', plus shares received without a trade' : '') +
+    (position.sharesGivenUp > 0 ? ', minus shares that left without a sale' : '') +
+    (position.splits.length > 0 ? ', restated for stock splits.' : '.')
   const { sellsChecked, sellsMatched } = position
   const checked =
     sellsChecked === 0
@@ -188,6 +199,8 @@ export function getDataNotes(quality: DataQuality, baseCurrency: string): string
         'is in an export you did not upload, or the row states no ratio. Upload the export for the neighbouring period to include the split.'
     )
   }
+
+  notes.push(...getShareMovementNotes(quality))
 
   if (quality.unconvertedTaxRows > 0) {
     notes.push(
@@ -279,6 +292,58 @@ export function describeCapitalReturned(amount: number, currency: string): strin
   )
 }
 
+/** What the dashboard did with rows that moved shares without a trade: one sentence per kind of movement. */
+export function getShareMovementNotes(quality: DataQuality): string[] {
+  const notes: string[] = []
+  const of = (kind: ShareMovementKind) => quality.shareMovements.filter((entry) => entry.kind === kind)
+  const count = (entries: ShareMovement[]) => entries.reduce((sum, entry) => sum + entry.rowCount, 0)
+  const list = (entries: ShareMovement[]) => entries.map((entry) => `${entry.action} (${entry.rowCount})`).join(', ')
+
+  const received = of('received')
+  if (received.length > 0) {
+    notes.push(
+      `${plural(count(received), 'row moved', 'rows moved')} shares in without a trade (${list(received)}). ` +
+        'The cost of shares received is not in your export, so those stocks show no cost basis.'
+    )
+  }
+  const transferred = of('transferred-out')
+  if (transferred.length > 0) {
+    notes.push(
+      `${plural(count(transferred), 'row moved', 'rows moved')} shares out without a sale (${list(transferred)}). ` +
+        'They leave at average cost, as Trading 212 counts them, and nothing is counted as sold.'
+    )
+  }
+  const takeovers = of('takeover')
+  if (takeovers.length > 0) {
+    notes.push(
+      `${plural(count(takeovers), 'sale at a price of 0 is', 'sales at a price of 0 are')} shares given up in a takeover ` +
+        `paid in shares (${list(takeovers)}). They are not counted as sales, profits or losses, and your export does not ` +
+        'link them to the shares received in exchange.'
+    )
+  }
+  return notes
+}
+
+/** Why a position is partial because shares moved without a trade. */
+function corporateActionExplanation(position: Position): string {
+  const parts: string[] = []
+  if (position.sharesReceived > 0) {
+    parts.push(
+      `${formatShares(position.sharesReceived)} shares arrived without a trade (a stock distribution, spin-off or transfer in). ` +
+        'Their cost is not in this file, so the cost basis cannot be worked out from it.'
+    )
+  }
+  if (position.sharesGivenUp > 0) {
+    parts.push(
+      `${formatShares(position.sharesGivenUp)} shares left without a sale: transferred out, or given up in a takeover paid in shares, ` +
+        'which the file shows as a sale at a price of 0. Nothing is counted as gained or lost on them, and the file does not say ' +
+        'what shares given up in a takeover were exchanged for.'
+    )
+  }
+  parts.push('The share count includes these movements.')
+  return parts.join(' ')
+}
+
 const MISSING_CAUSE = 'Either some were bought before the file starts, or a stock split is missing from it.'
 
 /** Holding this long without a dividend or interest row is worth a word: the export may have left them out. */
@@ -318,16 +383,31 @@ export function getPositionPartialExplanation(position: Position): string {
       return 'Some trades of this stock are in another account currency and are left out, so its figures are incomplete.'
     case 'untraded':
       return 'This file holds dividends for this stock but none of its trades, so the shares were bought before it starts.'
+    case 'corporate-action':
+      return corporateActionExplanation(position)
+    case 'fraction':
+      return (
+        'At a stock split of this stock, Trading 212 paid out fractions of a share in cash instead of splitting them, ' +
+        'and this file does not show how many shares remained. The count here splits the fraction too, so it may be ' +
+        'higher than what you hold, and the cost basis cannot be worked out from it.'
+      )
     default:
       return ''
   }
 }
 
+/**
+ * Partial reasons that say nothing about the file's reach: a suspected split is
+ * put to the user in the split review, and shares that moved without a trade or
+ * fractions paid out at a split would not be cleared up by a longer history.
+ */
+const NOT_ABOUT_HISTORY: ReadonlySet<PartialReason> = new Set(['jump', 'corporate-action', 'fraction'])
+
 /** Summarises which positions have history missing from the uploaded files. */
 export function detectPartialData(portfolio: Portfolio): PartialDataWarning {
-  // A suspected split is put to the user in the split review; it says nothing about the file's reach.
   const affected = portfolio.positions.filter(
-    (position) => position.quality === 'partial' && position.partialReason !== 'jump'
+    (position) =>
+      position.quality === 'partial' && position.partialReason !== null && !NOT_ABOUT_HISTORY.has(position.partialReason)
   )
   const { history } = portfolio.quality
   return {

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { csv } from '@/lib/portfolio/__fixtures__/csv'
 import { compareWithReference, hasPython } from './compare'
-import { BASE_SCENARIOS, type Scenario } from './scenarios/base'
+import { BASE_SCENARIOS, COMBINED_SCENARIOS, type Scenario } from './scenarios/base'
 import { INCOME_AND_CASH_SCENARIOS } from './scenarios/income-and-cash'
 import { SHARE_MOVEMENT_SCENARIOS } from './scenarios/share-movements'
 
@@ -17,7 +17,7 @@ import { SHARE_MOVEMENT_SCENARIOS } from './scenarios/share-movements'
  * in the file under `scenarios/` for its area.
  */
 
-const SCENARIOS: Scenario[] = [...BASE_SCENARIOS, ...SHARE_MOVEMENT_SCENARIOS, ...INCOME_AND_CASH_SCENARIOS]
+const SCENARIOS: Scenario[] = [...BASE_SCENARIOS, ...SHARE_MOVEMENT_SCENARIOS, ...INCOME_AND_CASH_SCENARIOS, ...COMBINED_SCENARIOS]
 
 const directory = mkdtempSync(path.join(os.tmpdir(), 'vizvest-synthetic-'))
 afterAll(() => rmSync(directory, { recursive: true, force: true }))

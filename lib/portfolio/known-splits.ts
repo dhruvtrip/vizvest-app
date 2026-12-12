@@ -13,6 +13,9 @@
  *   show the ISIN as of the day they were made, so any of them can appear.
  * - A security is listed only when its whole split history in the window is
  *   verified. Add entries the same way; never from memory.
+ * - `fractionsPaidOut: true` (written between `oldShares` and `sources`) marks
+ *   a split at which Trading 212 paid fractions of a share out in cash.
+ * - One security per line: `scripts/verify/reference.py` reads this file.
  *
  * The table is a fallback: split rows in the export come first, and a listed
  * split is dropped when it would contradict the profit Trading 212 reported
@@ -25,6 +28,12 @@ export interface KnownSplit {
   /** `newShares` for every `oldShares` held: 20 and 1 for a 20-for-1 split. */
   newShares: number
   oldShares: number
+  /**
+   * Trading 212 did not split fractions of a share at this split: it closed
+   * the fractional part for cash. How an export shows that is not known, so a
+   * holding with a fraction at the split has an unknown share count after it.
+   */
+  fractionsPaidOut?: true
   sources: string[]
 }
 
@@ -38,8 +47,8 @@ export interface KnownSplitSecurity {
 
 // prettier-ignore
 export const KNOWN_SPLITS: KnownSplitSecurity[] = [
-  { name: 'Apple', isins: ['US0378331005'], splits: [{ effectiveDate: '2020-08-31', newShares: 4, oldShares: 1, sources: ['https://www.businesswire.com/news/home/20200730006032/en/Apple-Reports-Quarter-Results', 'https://www.miaxglobal.com/sites/default/files/alert-files/AAPL_Split_47369.pdf'] }] },
-  { name: 'Tesla', isins: ['US88160R1014'], splits: [{ effectiveDate: '2020-08-31', newShares: 5, oldShares: 1, sources: ['https://www.sec.gov/Archives/edgar/data/1318605/000156459020039353/tsla-ex991_6.htm', 'https://www.wienerborse.at/en/news/vienna-stock-exchange-news/apple-tesla-stock-split-31-august-2020'] }, { effectiveDate: '2022-08-25', newShares: 3, oldShares: 1, sources: ['https://ir.tesla.com/press-release/tesla-announces-three-one-stock-split', 'https://www.wienerborse.at/en/news/vienna-stock-exchange-news/tesla-stock-split-08252022'] }] },
+  { name: 'Apple', isins: ['US0378331005'], splits: [{ effectiveDate: '2020-08-31', newShares: 4, oldShares: 1, fractionsPaidOut: true, sources: ['https://www.businesswire.com/news/home/20200730006032/en/Apple-Reports-Quarter-Results', 'https://www.miaxglobal.com/sites/default/files/alert-files/AAPL_Split_47369.pdf'] }] },
+  { name: 'Tesla', isins: ['US88160R1014'], splits: [{ effectiveDate: '2020-08-31', newShares: 5, oldShares: 1, fractionsPaidOut: true, sources: ['https://www.sec.gov/Archives/edgar/data/1318605/000156459020039353/tsla-ex991_6.htm', 'https://www.wienerborse.at/en/news/vienna-stock-exchange-news/apple-tesla-stock-split-31-august-2020'] }, { effectiveDate: '2022-08-25', newShares: 3, oldShares: 1, sources: ['https://ir.tesla.com/press-release/tesla-announces-three-one-stock-split', 'https://www.wienerborse.at/en/news/vienna-stock-exchange-news/tesla-stock-split-08252022'] }] },
   { name: 'Nvidia', isins: ['US67066G1040'], splits: [{ effectiveDate: '2021-07-20', newShares: 4, oldShares: 1, sources: ['https://nvidianews.nvidia.com/news/nvidia-announces-four-for-one-stock-split-pending-stockholder-approval-at-annual-meeting-set-for-june-3', 'https://www.wienerborse.at/en/news/vienna-stock-exchange-news/nvidia-stock-split-07202021'] }, { effectiveDate: '2024-06-10', newShares: 10, oldShares: 1, sources: ['https://www.nasdaq.com/articles/nvidias-10-1-stock-split-has-arrived-heres-what-happens-next', 'https://www.wienerborse.at/en/news/vienna-stock-exchange-news/nvidia-stock-split-06102024/'] }] },
   { name: 'Amazon', isins: ['US0231351067'], splits: [{ effectiveDate: '2022-06-06', newShares: 20, oldShares: 1, sources: ['https://foxbusiness.com/markets/amazons-20-for-1-stock-split-what-to-know', 'https://m.uk.investing.com/news/stock-market-news/amazon-gains-post-20for1-stock-split-432SI-2662948?ampMode=1'] }] },
   { name: 'Alphabet Class A', isins: ['US02079K3059'], splits: [{ effectiveDate: '2022-07-18', newShares: 20, oldShares: 1, sources: ['https://www.sec.gov/Archives/edgar/data/1652044/000165204422000015/goog-20220201.htm', 'https://www.wienerborse.at/en/news/vienna-stock-exchange-news/alphabet-stock-split-07182022'] }] },

@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import type { NormalizedTransaction } from '@/types/trading212'
-import { isTradeAction, isBuyAction } from '@/lib/transaction-utils'
+import { datedTrades } from '@/lib/portfolio/metrics/trading'
 import {
   ChartCard,
   ChartTooltip,
@@ -24,7 +24,6 @@ interface TradingHeatmapProps {
 }
 
 interface DayData {
-  date: Date
   count: number
   level: number
   buys: number
@@ -81,19 +80,13 @@ function processTransactions(
 ): Map<string, DayData> {
   const activityMap = new Map<string, DayData>()
 
-  // Filter to only buy/sell trades (Market and Limit orders)
-  const trades = transactions.filter((t) => isTradeAction(t.Action))
-
-  // Group by date
-  for (const trade of trades) {
-    const date = new Date(trade.Time)
-    if (date.getFullYear() !== year) continue
-
-    // Normalize to date string (YYYY-MM-DD)
-    const dateKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  // Group by day (UTC, as every figure is)
+  for (const trade of datedTrades(transactions)) {
+    if (trade.when!.year !== year) continue
+    const dateKey = trade.when!.dayKey
 
     // Display-only split for the tooltip
-    const isBuy = isBuyAction(trade.Action)
+    const isBuy = trade.kind === 'buy'
     const volume = Math.abs(trade.totalInBaseCurrency || 0)
 
     const existing = activityMap.get(dateKey)
@@ -105,7 +98,6 @@ function processTransactions(
       existing.volume += volume
     } else {
       activityMap.set(dateKey, {
-        date,
         count: 1,
         level: 1,
         buys: isBuy ? 1 : 0,
@@ -196,13 +188,7 @@ export function TradingHeatmap({ transactions, className, formatVolume }: Tradin
   // Extract unique years from transactions
   const availableYears = useMemo(() => {
     const years = new Set<number>()
-    const trades = transactions.filter((t) => isTradeAction(t.Action))
-    for (const trade of trades) {
-      const date = new Date(trade.Time)
-      if (!isNaN(date.getTime())) {
-        years.add(date.getFullYear())
-      }
-    }
+    for (const trade of datedTrades(transactions)) years.add(trade.when!.year)
     return Array.from(years).sort((a, b) => b - a) // Most recent first
   }, [transactions])
 
@@ -235,11 +221,7 @@ export function TradingHeatmap({ transactions, className, formatVolume }: Tradin
 
   // Calculate total contributions for selected year
   const totalContributions = useMemo(() => {
-    const trades = transactions.filter((t) => isTradeAction(t.Action))
-    return trades.filter((t) => {
-      const date = new Date(t.Time)
-      return date.getFullYear() === selectedYear
-    }).length
+    return datedTrades(transactions).filter((trade) => trade.when!.year === selectedYear).length
   }, [transactions, selectedYear])
 
   // Display data: the grid by week, every real day by its index, and the most recent active day.

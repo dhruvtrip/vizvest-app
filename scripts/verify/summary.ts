@@ -64,6 +64,8 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
           sellCount: p.sellCount,
           netCashFlow: p.netCashFlow,
           netShareFlow: p.netShareFlow,
+          sharesReceived: p.sharesReceived,
+          sharesGivenUp: p.sharesGivenUp,
           realizedResult: p.realizedResult,
           dividendsNet: p.dividendsNet,
           dividendCount: p.dividendCount,
@@ -121,6 +123,7 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
     quality: {
       excludedCurrencies: Object.fromEntries(portfolio.quality.excludedCurrencies.map((e) => [e.currency, e.rowCount])),
       ignoredActions: Object.fromEntries(portfolio.quality.ignoredActions.map((e) => [e.action, e.rowCount])),
+      shareMovements: Object.fromEntries(portfolio.quality.shareMovements.map((e) => [`${e.kind} ${e.action}`, e.rowCount])),
       appliedSplits: portfolio.quality.appliedSplits
         .map((s) => `${s.positionId} ${s.afterDay ?? ''} ${s.dayKey} ${s.ratio} ${s.source}`)
         .sort(),

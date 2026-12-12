@@ -66,7 +66,8 @@ function QualityBadge({ position }: { position: Position }) {
 /** The figures shown on a position's tile, by what is known about it. */
 function tileFigures(position: Position): Figure[] {
   const currency = position.baseCurrency
-  if (position.buyCount + position.sellCount === 0) {
+  // Dividends only: no trade or share movement of this stock is in the file.
+  if (position.listings.length === 0) {
     if (position.dividendsNet === 0 && position.capitalReturned !== 0) {
       return [{ label: 'Capital returned', value: formatCurrency(position.capitalReturned, currency) }]
     }

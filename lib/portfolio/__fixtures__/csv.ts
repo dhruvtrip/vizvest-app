@@ -271,3 +271,38 @@ export function conversion(time: string, from: [number, string], to: [number, st
     ...extra
   }
 }
+
+/**
+ * A row that moves shares without a trade: `Stock distribution`, `Spin off`,
+ * `Transfer in`, `Transfer out`, … How Trading 212 fills price, currency and
+ * total on these rows is not known, so they are left empty unless `extra`
+ * sets them.
+ */
+export function shareMovement(action: string, time: string, security: Security, shares: number, extra: Row = {}): Row {
+  return {
+    Action: action,
+    Time: time,
+    ISIN: security.isin,
+    Ticker: security.ticker,
+    Name: security.name,
+    ID: id(),
+    'No. of shares': shares,
+    ...extra
+  }
+}
+
+/** The shares given up in a takeover paid in shares: a sell at price 0 for a total of 0, with no Result. */
+export function takeover(time: string, security: Security, shares: number, options: TradeOptions = {}): Row {
+  return sell(time, security, shares, 0, '', options)
+}
+
+/**
+ * The single `Stock split` row of older exports. `No. of shares` most likely
+ * states the shares the split added (negative for a consolidation).
+ */
+export function singleSplitRow(time: string, security: Security, shares: number, extra: Row = {}): Row {
+  return shareMovement('Stock split', time, security, shares, extra)
+}
+
+export const APPLE = { isin: 'US0378331005', ticker: 'AAPL', name: 'Apple', currency: 'USD' }
+export const NVIDIA = { isin: 'US67066G1040', ticker: 'NVDA', name: 'NVIDIA', currency: 'USD' }
