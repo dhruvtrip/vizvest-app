@@ -3,6 +3,7 @@ import path from 'path'
 import matter from 'gray-matter'
 import readingTime from 'reading-time'
 import type { ArticleMeta } from '@/types/article'
+import { headingId } from '@/lib/heading-id'
 
 const ARTICLES_DIR = path.join(process.cwd(), 'content', 'articles')
 
@@ -80,6 +81,51 @@ export function getArticleBySlug(
 
 export function getAllSlugs(now: Date = new Date()): string[] {
   return getArticles(now).map((a) => a.slug)
+}
+
+// The guides people search for most. Pinned to the front of the home page so
+// newer articles never push them off it.
+const HOME_PINNED = ['how-to-export-trading-212-data', 'trading-212-portfolio-tracker']
+
+/** Home page guides: the pinned guides first, then the newest of the rest. */
+export function getHomeGuides(limit = 6, now: Date = new Date()): ArticleMeta[] {
+  const articles = getArticles(now)
+  const pinned = HOME_PINNED.map((slug) => articles.find((a) => a.slug === slug)).filter(
+    (a): a is ArticleMeta => a !== undefined
+  )
+  const rest = articles.filter((a) => !HOME_PINNED.includes(a.slug))
+  return [...pinned, ...rest].slice(0, limit)
+}
+
+export interface ArticleHeading {
+  id: string
+  text: string
+}
+
+/** Plain text of a Markdown heading: links, emphasis and code marks removed. */
+function headingText(markdown: string): string {
+  return markdown
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`]/g, '')
+    .trim()
+}
+
+/** The article's sections (its h2s, and h1s, which render as h2s), in order. Code blocks are skipped. */
+export function getHeadings(content: string): ArticleHeading[] {
+  const headings: ArticleHeading[] = []
+  let inFence = false
+  for (const line of content.split('\n')) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence
+      continue
+    }
+    if (inFence) continue
+    const match = /^#{1,2}\s+(.+?)\s*#*\s*$/.exec(line)
+    if (!match) continue
+    const text = headingText(match[1])
+    headings.push({ id: headingId(text), text })
+  }
+  return headings
 }
 
 /** Up to `limit` other live articles, preferring ones that share tags. */

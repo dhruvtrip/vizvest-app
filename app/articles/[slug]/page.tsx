@@ -9,7 +9,8 @@ import { Reveal } from '@/components/motion/reveal'
 import { Navbar, Footer } from '@/components/landing'
 import { getMDXComponents } from '@/components/articles/mdx-components'
 import { ArticleCard } from '@/components/articles/article-card'
-import { getArticleBySlug, getAllSlugs, getRelatedArticles } from '@/lib/articles'
+import { TableOfContents } from '@/components/articles/table-of-contents'
+import { getArticleBySlug, getAllSlugs, getHeadings, getRelatedArticles } from '@/lib/articles'
 import { pageMetadata } from '@/lib/metadata'
 import { ORGANIZATION_ID, SITE_NAME, WEBSITE_ID, absoluteUrl } from '@/lib/site'
 
@@ -62,6 +63,7 @@ export default async function ArticlePage({ params }: Props) {
   const { meta, content } = result
   const url = absoluteUrl(`/articles/${slug}`)
   const related = getRelatedArticles(slug)
+  const headings = getHeadings(content)
   const updated = meta.lastModified && meta.lastModified > meta.date ? meta.lastModified : undefined
 
   const jsonLd = {
@@ -180,6 +182,7 @@ export default async function ArticlePage({ params }: Props) {
                     </>
                   )}
                 </p>
+                <TableOfContents headings={headings} />
               </header>
 
               <div className="mt-10">

@@ -1,6 +1,7 @@
 import type { MDXComponents } from 'mdx/types'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { headingId, nodeText } from '@/lib/heading-id'
 
 /**
  * Reading type shared by articles and the privacy policy: 17/28 regular body
@@ -21,8 +22,17 @@ export const prose = {
 export function getMDXComponents(): MDXComponents {
   return {
     // The page title is the only h1, so a stray h1 in an article body becomes an h2.
-    h1: ({ children }) => <h2 className={prose.h2}>{children}</h2>,
-    h2: ({ children }) => <h2 className={prose.h2}>{children}</h2>,
+    // Sections get ids so the table of contents (getHeadings) can link to them.
+    h1: ({ children }) => (
+      <h2 id={headingId(nodeText(children))} className={prose.h2}>
+        {children}
+      </h2>
+    ),
+    h2: ({ children }) => (
+      <h2 id={headingId(nodeText(children))} className={prose.h2}>
+        {children}
+      </h2>
+    ),
     h3: ({ children }) => <h3 className={prose.h3}>{children}</h3>,
     h4: ({ children }) => <h4 className={prose.h4}>{children}</h4>,
     p: ({ children }) => <p className={prose.p}>{children}</p>,
