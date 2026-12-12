@@ -1,9 +1,18 @@
 import type { NormalizedTransaction } from '@/types/trading212'
+import { classifyAction } from '@/lib/transaction-utils'
 import { knownSecurityForIsin } from './known-splits'
 import { resultInBase } from './normalize'
 import { compareText } from './text'
 import { parseTimestamp } from './time'
-import type { Listing, PartialReason, PriceJump, SplitDecisions, SplitSource, StockSplit } from './types'
+import type {
+  Listing,
+  PartialReason,
+  PriceJump,
+  ShareMovementKind,
+  SplitDecisions,
+  SplitSource,
+  StockSplit
+} from './types'
 
 /**
  * The share ledger.
@@ -20,7 +29,9 @@ import type { Listing, PartialReason, PriceJump, SplitDecisions, SplitSource, St
  * Stock splits change the share count without a trade. They come from three
  * places, in this order of trust:
  *
- * 1. Split rows in the export (splits from about December 2024).
+ * 1. Split rows in the export: close/open pairs (splits from about December
+ *    2024), and the single `Stock split` row of older exports where the
+ *    holding before it settles the ratio (`singleRowRatio`).
  * 2. The built-in table (`known-splits.ts`) for older splits, which exports
  *    do not record. A listed split is dropped when it would stop a sale from
  *    matching its Result.
@@ -39,6 +50,20 @@ import type { Listing, PartialReason, PriceJump, SplitDecisions, SplitSource, St
  * handed to the user as a suspected split. Their answers (`SplitDecisions`)
  * come back in: a confirmed split is applied, a rejected one is dropped, and a
  * split from the table or from inference can be switched off.
+ *
+ * Shares can also move without a trade (`ShareMovementKind`). They change the
+ * share count of their listing like a buy or a sell, but carry no price and no
+ * profit: they never count as price evidence for a split, and no Result is
+ * checked against them.
+ * - Shares received (stock distribution, spin-off, transfer in) have no cost in
+ *   the file. Until the listing's holding is next sold out, its average cost is
+ *   unknown and its sales are not checked against their Result. The listing is
+ *   partial (`corporate-action`).
+ * - A transfer out removes shares at average cost, as Trading 212 does; nothing
+ *   is realised and the average cost of what is left is unchanged.
+ * - A takeover paid in shares (a sell at price 0 for a total of 0) removes the
+ *   shares and realises nothing. What replaced them is not linked to them in
+ *   the file, so the listing is partial (`corporate-action`).
  */
 
 /** Largest difference accepted between a replayed profit and the Result column, in base currency. */
@@ -111,7 +136,10 @@ const SPLIT_PAIR_WINDOW_MS = 60_000
 interface Trade {
   /** Index into the transactions array. */
   index: number
+  /** True for rows that add shares: buys, and shares received without a trade. */
   isBuy: boolean
+  /** How the shares move when the row is not a trade; null for a buy or a sell. Such a row has price and amount 0. */
+  movement: ShareMovementKind | null
   shares: number
   price: number
   /** Buys: cost before fees. Sells: proceeds before fees. */
@@ -138,6 +166,10 @@ interface Replay {
   firstBad: number
   /** Index of the last sell that matched before `firstBad`, or -1. */
   lastGoodBeforeBad: number
+  /** True once shares were received without a trade or given up in a takeover: the cost basis is not in the file. */
+  corporateAction: boolean
+  /** Position of each split → the shares held just before it was applied. */
+  heldBeforeSplit: Map<number, number>
 }
 
 /** Position in a listing's trades → the factor applied to the holding just before that trade. */
@@ -151,6 +183,8 @@ interface PlacedSplit {
   source: SplitSource
   dayKey: string
   afterDay: string | null
+  /** A split of the table at which Trading 212 paid fractions of a share out in cash. */
+  fractionsPaidOut?: boolean
 }
 
 /** A split whose time is known: from the export or the built-in table. */
@@ -160,6 +194,7 @@ interface TimedSplit {
   factor: number
   ratio: string
   source: 'export' | 'known'
+  fractionsPaidOut?: boolean
 }
 
 function toMap(splits: Iterable<{ position: number; factor: number }>): SplitMap {
@@ -171,6 +206,10 @@ function toMap(splits: Iterable<{ position: number; factor: number }>): SplitMap
 function replay(trades: Trade[], splits: SplitMap): Replay {
   let shares = 0
   let cost = 0
+  // False while shares received without a trade are held: their cost is not in the file.
+  let costKnown = true
+  let corporateAction = false
+  const heldBeforeSplit = new Map<number, number>()
   const shortfalls: Replay['shortfalls'] = []
   const mismatches: number[] = []
   const matchedCost = new Map<number, number>()
@@ -185,28 +224,43 @@ function replay(trades: Trade[], splits: SplitMap): Replay {
       lastGoodBeforeBad = lastGood
     }
   }
+  const soldOut = () => {
+    shares = 0
+    cost = 0
+    costKnown = true
+  }
 
   trades.forEach((trade, i) => {
     const factor = splits.get(i)
-    if (factor !== undefined) shares *= factor
+    if (factor !== undefined) {
+      heldBeforeSplit.set(i, shares)
+      shares *= factor
+    }
 
+    if (trade.movement === 'received') {
+      shares += trade.shares
+      costKnown = false
+      corporateAction = true
+      return
+    }
     if (trade.isBuy) {
       shares += trade.shares
       cost += trade.amount
       return
     }
+    if (trade.movement === 'takeover') corporateAction = true
 
     if (shares < trade.shares - SHARE_EPSILON) {
       shortfalls.push({ tradeIndex: i, shares: trade.shares - shares })
       markBad(i)
-      shares = 0
-      cost = 0
+      soldOut()
       return
     }
 
+    // A sale, or shares leaving without a trade: either way at average cost.
     const averageCost = shares > 0 ? cost / shares : 0
     const costOfSold = averageCost * trade.shares
-    if (trade.result !== null) {
+    if (trade.movement === null && trade.result !== null && costKnown) {
       sellsChecked++
       if (Math.abs(trade.amount - costOfSold - trade.result) <= RESULT_TOLERANCE) {
         matchedCost.set(i, costOfSold)
@@ -218,15 +272,15 @@ function replay(trades: Trade[], splits: SplitMap): Replay {
     }
     cost -= costOfSold
     shares -= trade.shares
-    if (shares < SHARE_EPSILON) {
-      shares = 0
-      cost = 0
-    }
+    if (shares < SHARE_EPSILON) soldOut()
   })
 
   // A split dated after the listing's last trade still changes what is held now.
   const trailing = splits.get(trades.length)
-  if (trailing !== undefined) shares *= trailing
+  if (trailing !== undefined) {
+    heldBeforeSplit.set(trades.length, shares)
+    shares *= trailing
+  }
 
   return {
     shares,
@@ -237,7 +291,9 @@ function replay(trades: Trade[], splits: SplitMap): Replay {
     sellsMatched: matchedCost.size,
     matchedCost,
     firstBad,
-    lastGoodBeforeBad
+    lastGoodBeforeBad,
+    corporateAction,
+    heldBeforeSplit
   }
 }
 
@@ -270,17 +326,22 @@ function better(a: number[], b: number[]): boolean {
  * How many trades in `[from, to)` sit on the wrong side of a split placed at
  * `position`, judging by price. Each trade is compared with the nearest trade
  * outside the range, whose side is certain: a price close to it is on its
- * side, a price off by the split ratio is on the other.
+ * side, a price off by the split ratio is on the other. Rows that move shares
+ * without a trade have no price and take no part.
  */
 function priceMisfit(trades: Trade[], position: number, from: number, to: number, factor: number): number {
-  const before = from > 0 ? trades[from - 1] : null
-  const after = to < trades.length ? trades[to] : null
+  let lastBefore = from - 1
+  while (lastBefore >= 0 && trades[lastBefore].movement) lastBefore--
+  let firstAfter = to
+  while (firstAfter < trades.length && trades[firstAfter].movement) firstAfter++
+  const before = lastBefore >= 0 ? trades[lastBefore] : null
+  const after = firstAfter < trades.length ? trades[firstAfter] : null
   if (!before && !after) return 0
 
   let misfit = 0
   for (let i = from; i < to; i++) {
     const trade = trades[i]
-    if (!(trade.price > 0)) continue
+    if (trade.movement || !(trade.price > 0)) continue
     const useBefore =
       before !== null && (after === null || trade.sortKey - before.sortKey <= after.sortKey - trade.sortKey)
     const reference = useBefore ? before! : after!
@@ -340,11 +401,24 @@ function placeKnownSplit(trades: Trade[], placed: PlacedSplit[], split: TimedSpl
   const position = placeSplit(trades, placed, split.factor, from, to, byDate)
   // Before the listing's first trade nothing is held, so the split changes nothing.
   if (position <= 0) return null
-  return { position, factor: split.factor, ratio: split.ratio, source: 'known', dayKey: split.dayKey, afterDay: null }
+  return {
+    position,
+    factor: split.factor,
+    ratio: split.ratio,
+    source: 'known',
+    dayKey: split.dayKey,
+    afterDay: null,
+    fractionsPaidOut: split.fractionsPaidOut
+  }
 }
 
-/** The ratios whose price jump fits the one between the two trades around `position`. */
+/**
+ * The ratios whose price jump fits the one between the two trades around
+ * `position`. None next to a row that moves shares without a trade: it has no
+ * price, and which side of it a split fell on is not known.
+ */
 function factorsFittingPrice(trades: Trade[], position: number): number[] {
+  if (trades[position - 1]?.movement || trades[position]?.movement) return []
   const before = trades[position - 1]?.price
   const after = trades[position]?.price
   if (!(before > 0) || !(after > 0)) return []
@@ -457,7 +531,10 @@ function factorsAfter(trades: Trade[], splits: SplitMap): number[] {
 
 /**
  * Every price change between two neighbouring trades that looks like a split
- * and that nothing in the listing rules out, oldest first.
+ * and that nothing in the listing rules out, oldest first. Rows that move
+ * shares without a trade are not trades here: the neighbours are the trades
+ * either side of them, and a split confirmed between the two is placed just
+ * before the later one.
  *
  * Prices are compared in today's units, so a split already applied leaves no
  * jump. A ratio is ruled out when applying it would make sales stop matching
@@ -478,14 +555,23 @@ function unconfirmedPriceJumps(
   const jumps: Omit<LedgerJump, 'positionId' | 'currency'>[] = []
 
   let held = 0
+  let previousIndex = -1
   for (let i = 0; i < trades.length; i++) {
     const trade = trades[i]
     const splitHere = splits.get(i) ?? 1
     held *= splitHere
-    const previous = trades[i - 1]
+    const previous = previousIndex >= 0 ? trades[previousIndex] : undefined
     // With nothing held, a split between the two trades changes nothing.
-    if (previous && held > SHARE_EPSILON && trade.sortKey - previous.sortKey <= PRICE_JUMP_MAX_GAP_DAYS * MS_PER_DAY) {
-      const before = previous.price / factorAfter[i - 1]
+    if (
+      !trade.movement &&
+      previous &&
+      held > SHARE_EPSILON &&
+      trade.sortKey - previous.sortKey <= PRICE_JUMP_MAX_GAP_DAYS * MS_PER_DAY
+    ) {
+      // Splits already placed between the two trades.
+      let between = 1
+      for (let k = previousIndex + 1; k <= i; k++) between *= splits.get(k) ?? 1
+      const before = previous.price / factorAfter[previousIndex]
       const after = trade.price / factorAfter[i]
       const jump = before > 0 && after > 0 ? before / after : 1
       const id = jumpId(key, previous, trade)
@@ -514,7 +600,7 @@ function unconfirmedPriceJumps(
             id,
             afterDay: previous.dayKey,
             dayKey: trade.dayKey,
-            priceBefore: previous.price / splitHere,
+            priceBefore: previous.price / between,
             priceAfter: trade.price,
             times: Math.max(jump, 1 / jump),
             factors: open
@@ -523,6 +609,7 @@ function unconfirmedPriceJumps(
       }
     }
     held = trade.isBuy ? held + trade.shares : Math.max(0, held - trade.shares)
+    if (!trade.movement) previousIndex = i
   }
   return jumps
 }
@@ -559,12 +646,21 @@ function readDecisions(decisions: SplitDecisions | undefined): Decisions {
   }
 }
 
-/** The suspected splits of this listing that the user confirmed, as splits to place. */
+/**
+ * The suspected splits of this listing that the user confirmed, as splits to
+ * place: just before the later of the two trades (rows that move shares
+ * without a trade are not trades here).
+ */
 function confirmedSplits(key: string, trades: Trade[], answers: Decisions['answers']): PlacedSplit[] {
   const confirmed: PlacedSplit[] = []
   const used = new Set<string>()
-  for (let i = 1; i < trades.length; i++) {
-    const id = jumpId(key, trades[i - 1], trades[i])
+  let previousIndex = -1
+  for (let i = 0; i < trades.length; i++) {
+    if (trades[i].movement) continue
+    const previous = previousIndex >= 0 ? trades[previousIndex] : null
+    previousIndex = i
+    if (!previous) continue
+    const id = jumpId(key, previous, trades[i])
     const factor = answers.get(id)
     if (factor === undefined || factor === null || used.has(id)) continue
     used.add(id)
@@ -574,7 +670,7 @@ function confirmedSplits(key: string, trades: Trade[], answers: Decisions['answe
       ratio: ratioLabel(factor),
       source: 'confirmed',
       dayKey: trades[i].dayKey,
-      afterDay: trades[i - 1].dayKey
+      afterDay: previous.dayKey
     })
   }
   return confirmed
@@ -795,15 +891,264 @@ function knownSplits(positionId: string, exported: TimedSplit[]): TimedSplit[] {
       dayKey: when.dayKey,
       factor: split.newShares / split.oldShares,
       ratio: `${split.newShares}:${split.oldShares}`,
-      source: 'known'
+      source: 'known',
+      fractionsPaidOut: split.fractionsPaidOut === true
     })
   }
   return splits.sort((a, b) => a.sortKey - b.sortKey)
 }
 
+/** How a row moves shares without a trade, or null for any other row. */
+export function movementOf(transaction: NormalizedTransaction): ShareMovementKind | null {
+  if (transaction.kind === 'shares-in') return 'received'
+  if (transaction.kind !== 'shares-out') return null
+  // A sell row that kindOf read as shares leaving: the zero-price sell of a takeover paid in shares.
+  return classifyAction(transaction.Action) === 'sell' ? 'takeover' : 'transferred-out'
+}
+
+/** Kinds of row that change a listing's share count. */
+const LEDGER_KINDS: ReadonlySet<NormalizedTransaction['kind']> = new Set(['buy', 'sell', 'shares-in', 'shares-out'])
+
+interface CompanyRow {
+  index: number
+  transaction: NormalizedTransaction
+}
+
+const sortKeyOf = (transaction: NormalizedTransaction) => transaction.when?.sortKey ?? Number.NEGATIVE_INFINITY
+const priceCurrencyOf = (transaction: NormalizedTransaction) =>
+  (transaction['Currency (Price / share)'] ?? '').trim().toUpperCase()
+const isTradeRow = (row: CompanyRow) => row.transaction.kind === 'buy' || row.transaction.kind === 'sell'
+
+/**
+ * The listing (price currency) of each row of one company. A buy or a sell
+ * names its own. Any other row (a share movement, a single split row) names
+ * one when it states a price currency. Otherwise it belongs to the listing
+ * that held the most shares just before it, counted from the rows alone
+ * (no splits); when none held any, to the listing of the nearest trade before
+ * it, else after it; when the company has no trade, to a listing with no
+ * currency.
+ */
+function listingCurrencies(rows: CompanyRow[]): Map<number, string> {
+  // Oldest first; rows sharing a timestamp keep file order (the sort is stable).
+  const ordered = [...rows].sort((a, b) => sortKeyOf(a.transaction) - sortKeyOf(b.transaction))
+  const held = new Map<string, number>()
+  const currencies = new Map<number, string>()
+  ordered.forEach((row, n) => {
+    let currency = priceCurrencyOf(row.transaction)
+    if (!isTradeRow(row) && currency === '') {
+      let chosen: string | null = null
+      let most = SHARE_EPSILON
+      for (const [candidate, shares] of [...held].sort(([a], [b]) => compareText(a, b))) {
+        if (shares > most) {
+          chosen = candidate
+          most = shares
+        }
+      }
+      for (let k = n - 1; chosen === null && k >= 0; k--) {
+        if (isTradeRow(ordered[k])) chosen = priceCurrencyOf(ordered[k].transaction)
+      }
+      for (let k = n + 1; chosen === null && k < ordered.length; k++) {
+        if (isTradeRow(ordered[k])) chosen = priceCurrencyOf(ordered[k].transaction)
+      }
+      currency = chosen ?? ''
+    }
+    currencies.set(row.index, currency)
+
+    const { kind } = row.transaction
+    const shares = row.transaction['No. of shares']
+    if (!LEDGER_KINDS.has(kind) || typeof shares !== 'number') return
+    const now = held.get(currency) ?? 0
+    held.set(currency, kind === 'buy' || kind === 'shares-in' ? now + shares : Math.max(0, now - shares))
+  })
+  return currencies
+}
+
+/**
+ * How far the price jump across a single split row may sit from a ratio for
+ * the prices to speak for it (as a multiple). Tight, so that neighbouring
+ * whole ratios (3 and 4, say) do not both fit.
+ */
+const SINGLE_SPLIT_PRICE_BAND = 1.1
+
+/**
+ * The shares a listing held just before `time`, with the given splits applied
+ * at their dates. A split at a trade's own time comes before the trade.
+ */
+function heldBefore(trades: Trade[], splits: { sortKey: number; factor: number }[], time: number): number {
+  // Array.prototype.sort is stable: splits sharing a time keep their order.
+  const pending = [...splits].sort((a, b) => a.sortKey - b.sortKey)
+  let shares = 0
+  let next = 0
+  for (const trade of trades) {
+    if (trade.sortKey >= time) break
+    while (next < pending.length && pending[next].sortKey <= trade.sortKey) shares *= pending[next++].factor
+    shares = trade.isBuy ? shares + trade.shares : Math.max(0, shares - trade.shares)
+  }
+  while (next < pending.length && pending[next].sortKey < time) shares *= pending[next++].factor
+  return shares
+}
+
+/**
+ * The split ratio that turns `held` shares into `after`: a whole number 2 to
+ * 100 either way, or a ratio the built-in table lists for the company at that
+ * date. Null when none does, to within `SHARE_EPSILON` of the shares.
+ */
+function cleanRatio(held: number, after: number, listed: number[]): number | null {
+  if (!(after > SHARE_EPSILON)) return null
+  const raw = after / held
+  const whole = raw >= 1 ? Math.round(raw) : Math.round(1 / raw)
+  const options = whole >= 2 && whole <= 100 ? [raw >= 1 ? whole : 1 / whole] : []
+  options.push(...listed)
+  return options.find((factor) => Math.abs(held * factor - after) <= SHARE_EPSILON) ?? null
+}
+
+/**
+ * The ratio of the split a single `Stock split` row states, or null when the
+ * file does not pin it down.
+ *
+ * The row's `No. of shares` is most likely the number of shares the split
+ * added (negative for a consolidation), but it may be the holding after it.
+ * With `held` shares just before the row, each reading gives a ratio; only a
+ * clean one (`cleanRatio`) counts. When both are clean, the file must tell
+ * them apart, and every piece of evidence that speaks must speak for the same
+ * one: the built-in table lists one of them for that date; the sales after the
+ * split all match their Result with one and not with the other, and those
+ * sales are worth at least `MIN_SPLIT_EVIDENCE`; the trades either side of the
+ * row, each within `EXPORT_SHADOW_MS` of it, moved in price by one ratio
+ * (within `SINGLE_SPLIT_PRICE_BAND`) and not by the other.
+ *
+ * @param known Splits already known at their dates (the export's, the table's), for the holding and the sales.
+ * @param from Time of the first split row of the split: the holding is measured just before it.
+ * @param at Time of the split: the last of its rows.
+ */
+function singleRowRatio(
+  trades: Trade[],
+  known: TimedSplit[],
+  from: number,
+  at: number,
+  stated: number,
+  listed: number[]
+): number | null {
+  const held = heldBefore(trades, known, from)
+  if (!(held > SHARE_EPSILON)) return null
+  const candidates: number[] = []
+  for (const after of [held + stated, stated]) {
+    const factor = cleanRatio(held, after, listed)
+    if (factor !== null && !candidates.some((other) => Math.abs(other / factor - 1) < 1e-9)) candidates.push(factor)
+  }
+  if (candidates.length <= 1) return candidates[0] ?? null
+
+  const picks = new Set<number>()
+  const inTable = candidates.flatMap((factor, n) =>
+    listed.some((other) => Math.abs(other / factor - 1) < 1e-9) ? [n] : []
+  )
+  if (inTable.length === 1) picks.add(inTable[0])
+
+  const position = positionAt(trades, at)
+  const base = known.map((split) => ({ position: positionAt(trades, split.sortKey), factor: split.factor }))
+  const outcomes = candidates.map((factor) => replay(trades, toMap([...base, { position, factor }])))
+  const failingAfter = (outcome: Replay) =>
+    [...outcome.mismatches, ...outcome.shortfalls.map((shortfall) => shortfall.tradeIndex)].filter((i) => i >= position)
+  for (let n = 0; n < candidates.length; n++) {
+    const own = failingAfter(outcomes[n])
+    const other = failingAfter(outcomes[1 - n])
+    if (own.length > 0 || other.length === 0) continue
+    const evidence = other.reduce((sum, i) => sum + (outcomes[n].matchedCost.get(i) ?? 0), 0)
+    if (evidence >= MIN_SPLIT_EVIDENCE) picks.add(n)
+  }
+
+  let lastBefore = position - 1
+  while (lastBefore >= 0 && trades[lastBefore].movement) lastBefore--
+  let firstAfter = position
+  while (firstAfter < trades.length && trades[firstAfter].movement) firstAfter++
+  const before = trades[lastBefore]
+  const after = trades[firstAfter]
+  if (
+    before &&
+    after &&
+    before.price > 0 &&
+    after.price > 0 &&
+    at - before.sortKey <= EXPORT_SHADOW_MS &&
+    after.sortKey - at <= EXPORT_SHADOW_MS
+  ) {
+    const jump = before.price / after.price
+    const fitting = candidates.flatMap((factor, n) =>
+      jump >= factor / SINGLE_SPLIT_PRICE_BAND && jump <= factor * SINGLE_SPLIT_PRICE_BAND ? [n] : []
+    )
+    if (fitting.length === 1) picks.add(fitting[0])
+  }
+
+  return picks.size === 1 ? candidates[[...picks][0]] : null
+}
+
+/**
+ * Splits stated by single `Stock split` rows (older exports), as export
+ * splits. Rows of the company written within `SPLIT_PAIR_WINDOW_MS` of the
+ * first are one split (one row per listing); it is applied only when every
+ * row gives the same ratio (`singleRowRatio`), else all its rows are counted
+ * as unpaired and the built-in table is left to cover the split. Rows within
+ * `EXPORT_SHADOW_MS` of a split pair are the same split: the pair wins.
+ *
+ * @param table The table's splits for the company that the export's split pairs do not state and the user did not switch off.
+ */
+function singleRowSplits(
+  rows: CompanyRow[],
+  currencies: Map<number, string>,
+  members: { currency: string; trades: Trade[] }[],
+  pairs: TimedSplit[],
+  table: TimedSplit[]
+): { splits: TimedSplit[]; unpaired: number } {
+  // Oldest first; rows sharing a timestamp keep file order (the sort is stable).
+  const ordered = [...rows].sort((a, b) => sortKeyOf(a.transaction) - sortKeyOf(b.transaction))
+  const clusters: CompanyRow[][] = []
+  for (const row of ordered) {
+    const cluster = clusters[clusters.length - 1]
+    if (cluster && sortKeyOf(row.transaction) - sortKeyOf(cluster[0].transaction) <= SPLIT_PAIR_WINDOW_MS) cluster.push(row)
+    else clusters.push([row])
+  }
+
+  const near = (split: TimedSplit, sortKey: number) => Math.abs(split.sortKey - sortKey) <= EXPORT_SHADOW_MS
+  const splits: TimedSplit[] = []
+  let unpaired = 0
+  for (const cluster of clusters) {
+    const from = cluster[0].transaction.when!.sortKey
+    const when = cluster[cluster.length - 1].transaction.when!
+    if (pairs.some((pair) => near(pair, when.sortKey))) continue
+    // The table's entry for this split, if it has one; and every other split known at its date.
+    const listed = table.filter((split) => near(split, when.sortKey)).map((split) => split.factor)
+    const known = [
+      ...pairs,
+      ...splits,
+      ...table.filter((split) => !near(split, when.sortKey) && !splits.some((single) => near(split, single.sortKey)))
+    ]
+
+    let factor: number | null = null
+    let usable = true
+    for (const row of cluster) {
+      const member = members.find((candidate) => candidate.currency === currencies.get(row.index))
+      const stated = row.transaction['No. of shares']
+      const found =
+        member && typeof stated === 'number' && stated !== 0
+          ? singleRowRatio(member.trades, known, from, when.sortKey, stated, listed)
+          : null
+      if (found === null || (factor !== null && Math.abs(found / factor - 1) >= 1e-9)) {
+        usable = false
+        break
+      }
+      factor ??= found
+    }
+    if (!usable || factor === null) {
+      unpaired += cluster.length
+      continue
+    }
+    splits.push({ sortKey: when.sortKey, dayKey: when.dayKey, factor, ratio: ratioLabel(factor), source: 'export' })
+  }
+  return { splits, unpaired }
+}
+
 export interface LedgerResult {
   listings: Listing[]
-  /** `adjustedShares` for each trade, by index into the transactions array. */
+  /** `adjustedShares` for each trade and share movement, by index into the transactions array. */
   adjustedShares: Map<number, number>
   /** Split rows in the export that could not be used. */
   unpairedSplitRows: number
@@ -811,75 +1156,101 @@ export interface LedgerResult {
   priceJumps: LedgerJump[]
 }
 
+/** True when a holding has a fraction of a share. */
+const hasFraction = (shares: number | undefined) =>
+  shares !== undefined && Math.abs(shares - Math.round(shares)) > SHARE_EPSILON
+
 /** Builds every listing's ledger from the normalised transactions and the user's decisions about splits. */
 export function buildLedger(transactions: NormalizedTransaction[], splitDecisions?: SplitDecisions): LedgerResult {
   const decisions = readDecisions(splitDecisions)
   const answered = new Set(decisions.answers.keys())
-  interface Group {
-    key: string
-    currency: string
-    trades: Trade[]
-  }
-  const byPosition = new Map<string, Map<string, Group>>()
 
+  // Each company's rows that change its share count, and its single split rows, in file order.
+  const rowsByPosition = new Map<string, CompanyRow[]>()
+  let unpairedSplitRows = 0
   transactions.forEach((transaction, index) => {
-    if (transaction.kind !== 'buy' && transaction.kind !== 'sell') return
-    if (!transaction.positionId) return
-    const shares = transaction['No. of shares']
-    if (typeof shares !== 'number' || !(shares > 0)) return
-
-    const currency = (transaction['Currency (Price / share)'] ?? '').trim().toUpperCase()
-    const key = `${transaction.positionId}|${currency}`
-    const isBuy = transaction.kind === 'buy'
-    const total = Math.abs(transaction.totalInBaseCurrency)
-    const fees = transaction.feesInBaseCurrency
-
-    let groups = byPosition.get(transaction.positionId)
-    if (!groups) {
-      groups = new Map()
-      byPosition.set(transaction.positionId, groups)
+    if (transaction.kind === 'split-single') {
+      if (!transaction.positionId || !transaction.when) {
+        unpairedSplitRows++
+        return
+      }
+    } else {
+      if (!LEDGER_KINDS.has(transaction.kind) || !transaction.positionId) return
+      const shares = transaction['No. of shares']
+      if (typeof shares !== 'number' || !(shares > 0)) return
     }
-    let group = groups.get(key)
-    if (!group) {
-      group = { key, currency, trades: [] }
-      groups.set(key, group)
-    }
-    group.trades.push({
-      index,
-      isBuy,
-      shares,
-      price: transaction['Price / share'] ?? 0,
-      amount: isBuy ? total - fees : total + fees,
-      result: isBuy ? null : resultInBase(transaction),
-      dayKey: transaction.when?.dayKey ?? '',
-      sortKey: transaction.when?.sortKey ?? Number.NEGATIVE_INFINITY,
-      inBaseCurrency: transaction.inBaseCurrency
-    })
+    const rows = rowsByPosition.get(transaction.positionId) ?? []
+    rows.push({ index, transaction })
+    rowsByPosition.set(transaction.positionId, rows)
   })
 
   const exported = exportedSplits(transactions)
+  unpairedSplitRows += exported.unpaired
   const listings: Listing[] = []
   const adjustedShares = new Map<number, number>()
   const priceJumps: LedgerJump[] = []
 
-  for (const [positionId, groups] of byPosition) {
-    const fromExport = exported.byPosition.get(positionId) ?? []
-    // A fixed order, so nothing depends on which listing the file happens to mention first.
-    const members = [...groups.values()]
-      .sort((a, b) => compareText(a.key, b.key))
-      .map((group) => {
-        // Array.prototype.sort is stable: trades sharing a timestamp keep file order.
-        group.trades.sort((a, b) => a.sortKey - b.sortKey)
-        const context: ListingContext = {
-          key: group.key,
-          positionId,
-          infer: group.trades.every((trade) => trade.inBaseCurrency),
-          exported: fromExport,
-          known: [],
-          decisions
-        }
-        return { ...group, context }
+  for (const [positionId, rows] of rowsByPosition) {
+    const currencies = listingCurrencies(rows)
+    const groups = new Map<string, { key: string; currency: string; trades: Trade[] }>()
+    for (const { index, transaction } of rows) {
+      if (transaction.kind === 'split-single') continue
+      const currency = currencies.get(index)!
+      const key = `${positionId}|${currency}`
+      const movement = movementOf(transaction)
+      const isBuy = transaction.kind === 'buy' || movement === 'received'
+      const total = Math.abs(transaction.totalInBaseCurrency)
+      const fees = transaction.feesInBaseCurrency
+      let group = groups.get(key)
+      if (!group) {
+        group = { key, currency, trades: [] }
+        groups.set(key, group)
+      }
+      group.trades.push({
+        index,
+        isBuy,
+        movement,
+        shares: transaction['No. of shares'] as number,
+        price: movement ? 0 : transaction['Price / share'] ?? 0,
+        amount: movement ? 0 : isBuy ? total - fees : total + fees,
+        result: movement || isBuy ? null : resultInBase(transaction),
+        dayKey: transaction.when?.dayKey ?? '',
+        sortKey: sortKeyOf(transaction),
+        inBaseCurrency: transaction.inBaseCurrency
       })
+    }
+    const singleRows = rows.filter((row) => row.transaction.kind === 'split-single')
+    if (groups.size === 0) {
+      // Nothing held, so a single split row gives no ratio.
+      unpairedSplitRows += singleRows.length
+      continue
+    }
+
+    // A fixed order, so nothing depends on which listing the file happens to mention first.
+    const groupsInOrder = [...groups.values()].sort((a, b) => compareText(a.key, b.key))
+    // Array.prototype.sort is stable: trades sharing a timestamp keep file order.
+    for (const group of groupsInOrder) group.trades.sort((a, b) => a.sortKey - b.sortKey)
+
+    const pairs = exported.byPosition.get(positionId) ?? []
+    const table = knownSplits(positionId, pairs).filter(
+      (split) => !decisions.isSwitchedOff(positionId, { ...split, afterDay: null })
+    )
+    const singles = singleRowSplits(singleRows, currencies, groupsInOrder, pairs, table)
+    unpairedSplitRows += singles.unpaired
+    const fromExport = [...pairs, ...singles.splits].sort((a, b) => a.sortKey - b.sortKey)
+
+    const members = groupsInOrder.map((group) => {
+      const context: ListingContext = {
+        key: group.key,
+        positionId,
+        // Share movements carry no money, so their currency does not matter.
+        infer: group.trades.every((trade) => trade.movement !== null || trade.inBaseCurrency),
+        exported: fromExport,
+        known: [],
+        decisions
+      }
+      return { ...group, context }
+    })
 
     // A listed split matters to a company the user traded on both sides of it, or still held when it
     // happened. A position closed before the split and never traded again keeps the figures as traded.
@@ -910,6 +1281,13 @@ export function buildLedger(transactions: NormalizedTransaction[], splitDecision
       else if (result.mismatches.length > 0) partialReason = 'mismatch'
       const jumps = partialReason === null ? unconfirmedPriceJumps(key, trades, placed, result, answered) : []
       if (jumps.length > 0) partialReason = 'jump'
+      else if (partialReason === null && result.corporateAction) partialReason = 'corporate-action'
+      else if (
+        partialReason === null &&
+        placed.some((split) => split.fractionsPaidOut && hasFraction(result.heldBeforeSplit.get(split.position)))
+      ) {
+        partialReason = 'fraction'
+      }
       for (const jump of jumps) priceJumps.push({ ...jump, positionId, currency })
       const priceJump: PriceJump | null = jumps[0] ? { afterDay: jumps[0].afterDay, dayKey: jumps[0].dayKey } : null
 
@@ -941,5 +1319,5 @@ export function buildLedger(transactions: NormalizedTransaction[], splitDecision
     }
   }
 
-  return { listings, adjustedShares, unpairedSplitRows: exported.unpaired, priceJumps }
+  return { listings, adjustedShares, unpairedSplitRows, priceJumps }
 }

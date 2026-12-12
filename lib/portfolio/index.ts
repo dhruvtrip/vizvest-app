@@ -1,9 +1,18 @@
 import type { NormalizedTransaction, Trading212Transaction } from '@/types/trading212'
-import { buildLedger, ratioLabel } from './ledger'
+import { buildLedger, movementOf, ratioLabel } from './ledger'
 import { detectBaseCurrency, feesOf, normalizeTransactions } from './normalize'
 import { buildPositions } from './positions'
 import { compareText } from './text'
-import type { DataQuality, HistoryCheck, Portfolio, Position, SplitDecisions, SplitRatio, SuspectedSplit } from './types'
+import type {
+  DataQuality,
+  HistoryCheck,
+  Portfolio,
+  Position,
+  ShareMovement,
+  SplitDecisions,
+  SplitRatio,
+  SuspectedSplit
+} from './types'
 
 export * from './types'
 export { detectBaseCurrency, getCurrencySummary, resultInBase } from './normalize'
@@ -19,7 +28,10 @@ export { DIVIDEND_LOOKBACK_DAYS } from './positions'
 const MONEY_KINDS = new Set(['buy', 'sell', 'dividend', 'deposit', 'withdrawal', 'interest', 'adjustment'])
 
 /** Kinds the engine recognises but does not use yet: reported like unknown rows. */
-const NOT_YET_USED: ReadonlySet<NormalizedTransaction['kind']> = new Set(['shares-in', 'shares-out', 'split-single', 'conversion'])
+const NOT_YET_USED: ReadonlySet<NormalizedTransaction['kind']> = new Set(['conversion'])
+
+/** Split rows: used by the ledger, which counts those it cannot use (`unpairedSplitRows`). */
+const SPLIT_KINDS: ReadonlySet<NormalizedTransaction['kind']> = new Set(['split-close', 'split-open', 'split-single'])
 
 /**
  * How far below zero the running cash balance may dip before it counts as
@@ -28,7 +40,10 @@ const NOT_YET_USED: ReadonlySet<NormalizedTransaction['kind']> = new Set(['share
  */
 export const CASH_TOLERANCE = 1
 
-/** What each kind of row does to the account's cash: +1 adds its Total, -1 takes it away. */
+/**
+ * What each kind of row does to the account's cash: +1 adds its Total, -1
+ * takes it away. Share movements and split rows move no cash.
+ */
 const CASH_DIRECTION: Partial<Record<NormalizedTransaction['kind'], 1 | -1>> = {
   buy: -1,
   sell: 1,
@@ -69,6 +84,11 @@ function cashShortfall(transactions: NormalizedTransaction[]): HistoryCheck['cas
   return lowest
 }
 
+/**
+ * Partial reasons that prove rows are missing from the file. `jump`,
+ * `currency`, `corporate-action` and `fraction` do not: the rows are there,
+ * the file just cannot settle a figure from them.
+ */
 const MISSING_HISTORY = new Set(['shortfall', 'mismatch', 'dividend', 'untraded'])
 
 function checkHistory(
@@ -90,17 +110,29 @@ function checkHistory(
   }
 }
 
-type RowQuality = Pick<DataQuality, 'excludedCurrencies' | 'ignoredActions' | 'unconvertedTaxRows' | 'excludedFeeRows'>
+type RowQuality = Pick<
+  DataQuality,
+  'excludedCurrencies' | 'ignoredActions' | 'unconvertedTaxRows' | 'excludedFeeRows' | 'shareMovements'
+>
 
 function assessQuality(transactions: NormalizedTransaction[], baseCurrency: string): RowQuality {
   const excluded = new Map<string, number>()
   const ignored = new Map<string, number>()
+  const moved = new Map<string, ShareMovement>()
   let unconvertedTaxRows = 0
   let excludedFeeRows = 0
 
   for (const transaction of transactions) {
-    // A split row with a partner is used by the ledger; the others are counted there.
-    if (transaction.kind === 'split-close' || transaction.kind === 'split-open') continue
+    // Split rows are used by the ledger; those it cannot use are counted there.
+    if (SPLIT_KINDS.has(transaction.kind)) continue
+    const movement = movementOf(transaction)
+    if (movement) {
+      const action = transaction.Action || '(no action)'
+      const entry = moved.get(`${movement}|${action}`) ?? { action, kind: movement, rowCount: 0 }
+      entry.rowCount++
+      moved.set(`${movement}|${action}`, entry)
+      continue
+    }
     if (transaction.kind === 'other' || NOT_YET_USED.has(transaction.kind)) {
       const action = transaction.Action || '(no action)'
       ignored.set(action, (ignored.get(action) ?? 0) + 1)
@@ -121,6 +153,7 @@ function assessQuality(transactions: NormalizedTransaction[], baseCurrency: stri
   return {
     excludedCurrencies: [...excluded].map(([currency, rowCount]) => ({ currency, rowCount })).sort(byCount),
     ignoredActions: [...ignored].map(([action, rowCount]) => ({ action, rowCount })).sort(byCount),
+    shareMovements: [...moved.values()].sort(byCount),
     unconvertedTaxRows,
     excludedFeeRows
   }
