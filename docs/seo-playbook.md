@@ -15,10 +15,10 @@ How the site is set up for search engines and AI assistants, and the rules for w
 |---|---|
 | Canonical host and site identity | `lib/site.ts` (`NEXT_PUBLIC_SITE_URL` is no longer read) |
 | Per-page metadata, canonical, Open Graph | `lib/metadata.ts` |
-| Sitemap with real `lastmod` dates | `app/sitemap.ts` |
+| Sitemaps (XML and text) with real `lastmod` dates | `lib/sitemap-entries.ts`, served by `app/sitemap.ts` and `app/sitemap.txt/route.ts` |
 | Favicon and touch icon | `app/favicon.ico`, `app/icon.png`, `app/apple-icon.png` |
 | robots.txt with search and AI crawlers named | `app/robots.ts` |
-| llms.txt and llms-full.txt (full article text) | `app/llms.txt`, `app/llms-full.txt`, `lib/llms.ts` |
+| llms.txt and llms-full.txt (full article text as Markdown, figures as images) | `app/llms.txt`, `app/llms-full.txt`, `lib/llms.ts` |
 | Social share images | `app/opengraph-image.tsx`, `app/articles/[slug]/opengraph-image.tsx` |
 | Structured data | Organization + WebSite (layout), WebApplication + FAQPage (home), BlogPosting + BreadcrumbList + FAQPage (articles), CollectionPage (articles index), AboutPage + Person (about) |
 | Scheduled articles | `lib/articles.ts` `isLive()`: an article with a future `date` goes live on that day (pages revalidate hourly) |
@@ -26,7 +26,7 @@ How the site is set up for search engines and AI assistants, and the rules for w
 | Entity links | `sameAs` on the Organization in `app/layout.tsx`. Add every new public Vizvest profile there |
 | E-E-A-T and legal | `/about` (who makes Vizvest, editorial standards, independence from Trading 212), `/terms` (no advice, errors possible, no warranty, limitation of liability), footer disclaimer |
 
-When a static page's content changes, update its date constant in `app/sitemap.ts`. A `lastmod` that moves on every deploy teaches Google to ignore it.
+When a static page's content changes, update its date constant in `lib/sitemap-entries.ts`. A `lastmod` that moves on every deploy teaches Google to ignore it.
 
 ## Content rules
 
@@ -93,4 +93,8 @@ Run the same six searches every 30 days and log whether Vizvest is named or vizv
 Next check: 11 Jan 2027. The search tool used is US-only, so UK results may differ.
 
 These searches don't know the brand at all. What changes that is off-site: answering questions in the Trading 212 community and on Reddit where Vizvest genuinely helps, a Product Hunt listing (a competitor has one), and listings on comparison sites. Add each profile to `sameAs`.
+
+## Project SEO skills
+
+`.claude/skills/` holds nine skills adapted from AgriciDaniel/claude-seo (MIT, licence in `.claude/skills/LICENSE-claude-seo.txt`) and tailored to this site: `seo-audit` (entry point, writes `docs/seo-audit.md`), `seo-technical`, `seo-sitemap`, `seo-schema`, `seo-content`, `seo-geo`, `seo-aeo` (built for this project; the source has no AEO skill), `seo-cluster` and `seo-agentic`. They fetch live pages with Firecrawl and follow the rules in this file. None of the source repo's scripts, paid-data sections or promotional text were carried over.
 

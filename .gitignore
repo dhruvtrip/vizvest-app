@@ -9,7 +9,8 @@
 .cursor/
 
 #Claude
-.claude/
+.claude/*
+!.claude/skills/
 
 # Documentation
 .docs/
