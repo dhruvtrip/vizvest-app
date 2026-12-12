@@ -43,7 +43,7 @@ user-invocable: true
 
 Google uses `lastmod` only when it is consistently accurate.
 
-- [ ] Static pages: the constant changed only when the page changed in a way that matters. A date that moves on every deploy, or `new Date()`, is a High finding.
+- [ ] Static pages: the constant changed only when the page changed in a way Google counts as significant (main content, structured data or links; playbook). A date that moves on every deploy, or `new Date()`, is a High finding.
 - [ ] Home and `/articles` take the later of `HOME_UPDATED` and the newest article date; that is correct, because they list the latest guides.
 - [ ] Articles: `lastModified` is also the visible "Updated" date, so the project moves it only for content changes a reader would notice (playbook rule). Google's sitemap guidance counts changes to links as significant too, so a bump for a link change is not an error; only flag dates that move with no change at all. Compare the frontmatter date with `git log -p` for that MDX file.
 - [ ] Dates are valid W3C datetime values.

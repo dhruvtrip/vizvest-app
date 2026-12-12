@@ -24,19 +24,21 @@ How the site is set up for search engines and AI assistants, and the rules for w
 | Scheduled articles | `lib/articles.ts` `isLive()`: an article with a future `date` goes live on that day (pages revalidate hourly) |
 | Internal links | "Guides" on the home page (export guide and portfolio tracker pinned, then the four newest: `getHomeGuides()` in `lib/articles.ts`), "Guides" column in the footer, "Keep reading" and "On this page" on every article |
 | Entity links | `sameAs` on the Organization in `app/layout.tsx`. Add every new public Vizvest profile there |
+| Security headers | `headers()` in `next.config.mjs`: nosniff, Referrer-Policy, X-Frame-Options, Permissions-Policy and a report-only Content-Security-Policy |
 | E-E-A-T and legal | `/about` (who makes Vizvest, editorial standards, independence from Trading 212), `/terms` (no advice, errors possible, no warranty, limitation of liability), footer disclaimer |
 
-When a static page's content changes, update its date constant in `lib/sitemap-entries.ts`. A `lastmod` that moves on every deploy teaches Google to ignore it.
+When a static page changes in a way Google counts as significant (its main content, structured data or links), update its date constant in `lib/sitemap-entries.ts`. A `lastmod` that moves on every deploy teaches Google to ignore it.
 
 ## Content rules
 
-- **No tax content.** The site does not write about tax: no rates, allowances, capital gains, reporting, or ISA tax treatment. Withholding tax may be mentioned only as data in the export. If tax comes up, use at most one line: "Vizvest doesn't cover tax. For anything tax-related, speak to a qualified tax adviser."
+- **No tax content.** The site does not write about tax: no rates, allowances, capital gains, reporting, or ISA tax treatment. Withholding tax may be mentioned only as data in the export. If tax comes up, use at most one line: "Vizvest doesn't cover tax. For anything tax-related, speak to a qualified tax adviser." Exception: transaction charges that appear on trades and in the export (UK stamp duty, French FTT, the PTM levy) may be stated with their rates and a help-centre source, as the fees guide does. They are costs, not tax advice.
 - Only claim features listed in the README and present in the code. Vizvest does not show unrealised P&L, market value, live prices or yield on cost.
 - Check Trading 212 facts against helpcentre.trading212.com and link the source. Never invent statistics or quotes; label worked examples as examples.
 - Answer the title's question in the first paragraph (AI assistants quote it), use question-style H2s, and add 4 to 6 FAQs in the frontmatter.
 - British English, no em or en dashes as punctuation, plain Markdown (GFM tables are fine).
 - Link freely between guides, including to a scheduled one: a link to an article that is not live yet renders as plain text and becomes a link on its publish day (`isPendingArticleLink()` in `lib/article-links.ts`). Write the sentence so it reads well either way.
-- Only move `lastModified` for a real content change. Adding a link is not one: a fresh "Updated" date with nothing new in it is a false freshness signal.
+- Only move an article's `lastModified` for a content change a reader would notice: it is also the visible "Updated" date, so a fresh date with nothing new is a false freshness signal. Adding a link is not one. (Google's sitemap guidance counts link changes as significant, so a static page's sitemap date may move for them; articles keep the stricter rule because the date is shown.)
+- Guides are bylined "TRIP", linking to `/about`. That is a deliberate choice; keep the byline and the `/about` Person the same.
 
 ## Publishing schedule
 

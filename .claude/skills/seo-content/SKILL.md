@@ -16,7 +16,7 @@ Vizvest's guides are finance content (YMYL), so trust carries the most weight. G
 
 ## Binding playbook rules (a breach is Critical or High, except the FAQ count, which is Medium)
 
-- [ ] **No tax content.** No rates, allowances, capital gains, reporting or ISA tax treatment. Withholding tax may appear only as data in the export. Transaction charges that appear in the export or on the trade (stamp duty, French FTT, the PTM levy) are already stated with their rates and a help-centre source in the fees guide; treat that as allowed. Ask the owner before adding any other tax figure. If tax comes up, at most this one line: "Vizvest doesn't cover tax. For anything tax-related, speak to a qualified tax adviser."
+- [ ] **No tax content.** No rates, allowances, capital gains, reporting or ISA tax treatment. Withholding tax may appear only as data in the export. Exception (playbook): transaction charges that appear on trades and in the export (stamp duty, French FTT, the PTM levy) may be stated with their rates and a help-centre source. Ask the owner before adding any other tax figure. If tax comes up, at most this one line: "Vizvest doesn't cover tax. For anything tax-related, speak to a qualified tax adviser."
 - [ ] **Only real features.** Every Vizvest claim must be in `README.md` and present in the code. Vizvest does not show unrealised P&L, market value, live prices or yield on cost.
 - [ ] **Trading 212 facts are sourced.** Check each fee, limit, menu path or account rule against helpcentre.trading212.com (fetch the page, `maxAge: 0`) and link the help-centre article in the text. Flag any fact you could not confirm.
 - [ ] **No invented statistics or quotes.** Worked examples are labelled as examples ("For example, ...").
@@ -36,7 +36,7 @@ Vizvest's guides are finance content (YMYL), so trust carries the most weight. G
 
 | Question | Vizvest check |
 |---|---|
-| Who wrote it? | Byline from `author` links to `/about`, which says who makes Vizvest and how guides are researched. |
+| Who wrote it? | Byline from `author` ("TRIP", a deliberate choice) links to `/about`, which says who makes Vizvest and how guides are researched. Do not flag the handle. |
 | How was it made? | Facts trace to the Trading 212 help centre or to what a real CSV export contains; screenshots or column names are real. |
 | Why does it exist? | It helps a Trading 212 investor do something (export, read a fee, check dividends), not just catch a search. |
 

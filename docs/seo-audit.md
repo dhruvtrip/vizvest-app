@@ -4,7 +4,7 @@ Scope: full site. Live target `https://www.vizvest.cc` (main branch); local targ
 
 Tools: Firecrawl scrape (10 pages: live home, live fees guide, seven Trading 212 help-centre articles, the GitHub repository), Firecrawl search (the six grounding-check queries), curl (server HTML, headers, redirects, robots, sitemaps, llms files, feed, every live and local page), Python scripts in the scratchpad for heading, JSON-LD, FAQ-visibility, anchor and image checks.
 
-Not measured: Core Web Vitals lab and field data (the keyless PageSpeed Insights API returned 429 "Quota exceeded"; no Lighthouse available), Vercel Speed Insights figures, Search Console data of any kind, horizontal scroll at 360 px and touch-target sizes (no browser session), consent-banner focus behaviour, Lighthouse Agentic Browsing, Rich Results Test.
+Not measured at audit time: Core Web Vitals (the keyless PageSpeed Insights API returned 429 "Quota exceeded"; lab figures were taken afterwards, see "Lab performance"), field data, Vercel Speed Insights figures, Search Console data of any kind, horizontal scroll at 360 px and touch-target sizes (no browser session), consent-banner focus behaviour, Lighthouse Agentic Browsing, Rich Results Test.
 
 ## After the audit: fixed on this branch the same day
 
@@ -18,8 +18,16 @@ Not measured: Core Web Vitals lab and field data (the keyless PageSpeed Insights
 | L7 currency guide openings | Both sections now open with their subject |
 | Skill verification | Each correction in the last table applied to `.claude/skills/` |
 | Grounding check | Playbook table now records both search tools' results |
+| M2 seven FAQs | The ISA and Invest question merged into the export-button answer; six FAQs, and a test keeps every guide at 4 to 6 |
+| L2 home title | "Free Trading 212 Portfolio Analyser & Tracker \| Vizvest" (`SITE_TITLE` in `lib/site.ts`) |
+| L4 date rule | Written once in the playbook: static-page sitemap dates follow Google (link changes count); an article's visible "Updated" date moves only for content a reader would notice |
+| L6 byline | Kept as "TRIP" by the owner's choice; recorded in the playbook and seo-content |
+| L8 dividend image | Frontmatter `image` removed; JSON-LD and the share card now use the same generated image |
+| M1 CSP | `Content-Security-Policy-Report-Only` added (logs, blocks nothing); switch to enforcing once production shows no violations |
+| Tax rule | The playbook now allows transaction charges in the export (stamp duty, FTT, PTM levy) with rates and a help-centre source, as the owner decided |
+| Agentic | Dashboard `<main>` has `id="main-content"`; `anthropic-ai` removed from robots.txt |
 
-Still open: M2 (export guide has seven FAQs; the seventh answers a real query cluster, so it is the owner's call), L2, L4, L6, L8, and the owner actions below.
+Still open, owner only: L3 (Vercel apex redirect), L5 (GitHub About text: this session's proxy refuses repository settings changes), and the owner actions below.
 
 Status markers: **live and branch** means the issue is on www.vizvest.cc and still in this branch. **Fixed on branch, verified locally** means the live site has it but this branch fixes it and the fix was confirmed on localhost:3123.
 
@@ -150,6 +158,25 @@ Status markers: **live and branch** means the issue is on www.vizvest.cc and sti
 - llms-full.txt: local version turns each figure into `![alt](https://www.vizvest.cc/assets/guides/...)`, makes every internal link absolute on www, and has no `<Figure` tags left.
 - Organization: live has no `sameAs` and a logo declared as 2008 x 2008; local has `sameAs: ["https://github.com/dhruvtrip/vizvest-app"]` and 480 x 480, matching `app/icon.png`.
 - Home guides: live lists three; local lists six, export guide and portfolio tracker pinned first.
+
+## Lab performance (added after the audit)
+
+Lighthouse 13.8.0, mobile preset with simulated throttling (4x CPU slowdown), against local production builds on 12 December 2026. Lab figures only: INP needs real-user data (Vercel Speed Insights). The container's CPU inflates Total Blocking Time, so compare runs with each other, not with field thresholds.
+
+| Page | Build | Score | LCP | TBT | CLS |
+|---|---|---|---|---|---|
+| `/articles/trading-212-fees-explained` | this branch | 94 | 1.1 s | 290 ms | 0 |
+| `/dashboard` | this branch | 93 | 1.1 s | 310 ms | 0 |
+| `/` | this branch (3 runs) | 62 to 66 | 5.9 to 6.0 s | 480 to 620 ms | 0 |
+| `/` | main, before this branch (2 runs) | 56 to 63 | 6.8 s | 530 to 890 ms | 0 |
+
+### P1. Home page LCP about 6 s in the lab (pre-existing, not caused by this branch)
+- Evidence: the LCP element is the product demo panel (`components/landing/product-demo.tsx`, `div.panel-texture`); its LCP time equals Time to Interactive (6.0 s), with about 1.3 s of render delay after the HTML arrives. Main measures the same or worse.
+- Tried: replacing the panel's framer-motion `Reveal` with the CSS `t-rise-in` the hero uses. No change (5.9 to 6.0 s), so the fade is not the cause; reverted.
+- Likely cause, to confirm with a performance trace: the live demo inside the panel (`components/landing/product-preview.tsx`, a client component) cycles views on its own, and each swap paints new content, which Lighthouse keeps counting as LCP candidates until there is user input.
+- Fix: a separate performance task. Profile the home page, then consider rendering the demo's first view as static markup and starting the cycle only after the first user interaction or after load.
+- How we'd know it worked: home LCP under 2.5 s in the same Lighthouse setup, and p75 LCP under 2.5 s in Vercel Speed Insights.
+- Owner: Code (follow-up PR)
 
 ## Owner actions
 1. Search Console, after this branch deploys: Sitemaps, add `https://www.vizvest.cc/sitemap.txt` next to the XML entry. URL Inspection on `https://www.vizvest.cc/sitemap.xml`, Test live URL; if it passes, remove the XML entry and submit `https://www.vizvest.cc/sitemap.xml?v=2`. Then check Indexing, Pages for indexed URLs rather than waiting on the sitemap status. (The XML sitemap returns 200 `application/xml` to a Googlebot user agent today.)
