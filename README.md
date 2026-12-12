@@ -2,6 +2,8 @@
 
 Portfolio analytics for Trading 212. Upload a CSV export and see your holdings, realised profit, dividends, fees and trading habits. Everything is processed in your browser.
 
+**Try it:** [www.vizvest.cc](https://www.vizvest.cc) · [Guides for Trading 212 investors](https://www.vizvest.cc/articles)
+
 ![Vizvest landing page in dark mode](public/assets/readme/landing-dark.png)
 
 ![Vizvest portfolio overview in dark mode, loaded with three mock Trading 212 exports](public/assets/readme/dashboard-dark.png)
