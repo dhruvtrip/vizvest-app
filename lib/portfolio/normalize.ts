@@ -59,13 +59,16 @@ export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
  * the net amount received in base currency (`Total`) over the net amount in
  * the share's currency (`shares × price`). Returns null when the row does not
  * hold enough to do that.
+ *
+ * A row with a negative Total takes back an earlier payment, and the tax with
+ * it: its tax is negative.
  */
 export function withholdingTaxInBase(transaction: Trading212Transaction, baseCurrency: string): number | null {
   const tax = transaction['Withholding tax']
   if (typeof tax !== 'number' || tax === 0) return 0
 
   const taxCurrency = upper(transaction['Currency (Withholding tax)'])
-  if (taxCurrency === '' || taxCurrency === baseCurrency) return Math.abs(tax)
+  if (taxCurrency === '' || taxCurrency === baseCurrency) return transaction.Total < 0 ? -Math.abs(tax) : Math.abs(tax)
 
   const shares = transaction['No. of shares']
   const price = transaction['Price / share']

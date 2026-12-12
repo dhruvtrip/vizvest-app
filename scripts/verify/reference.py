@@ -22,8 +22,17 @@ Rules
 * Fees = every column whose name contains fee, tax, duty, levy or commission, except
   Withholding tax.
 * Dividends: Total is the net received. Withholding tax is used as is when it
-  is in the base currency, otherwise multiplied by Total / (shares x price).
+  is in the base currency (negative on a row with a negative Total, which takes
+  its tax back), otherwise multiplied by Total / (shares x price).
   Year-on-year growth compares with the calendar year before.
+* A dividend row labelled Return of capital, Demerger or Interim liquidation
+  (with their manufactured-payment and non-US variants) pays back capital: it
+  is cash, but in no dividend figure; it is counted on its own.
+* A "Dividend adjustment" row, or a dividend row with a negative Total, is a
+  reversal: it counts in the amounts but is no payment, so it is in no payment
+  count and no average's divisor, and is not a stock's last payment.
+* A dividend row is proof of the shares it states only when its Total is
+  positive and it is not a "Dividend adjustment" (capital returns are proof).
 * A company is one ISIN. ISINs the split table (lib/portfolio/known-splits.ts)
   lists for one security are the same company, named by the first of them.
 * Shares: an average-cost ledger per (company, price currency). A sell must
@@ -176,12 +185,36 @@ def dividend_label(action):
     return re.sub(r'\s+', ' ', m.group(1).strip()) if m else ''
 
 
-def is_capital_return(action):
-    if kind_of(action) != 'dividend':
-        return False
+def plain_dividend_label(action):
+    """The label without its manufactured-payment and non-US variants."""
     label = re.sub(r'[\s_]+manufactured[\s_]+payment$', '', dividend_label(action))
-    label = re.sub(r'[\s_]+non[\s_]+us$', '', label).replace('_', ' ')
-    return label in CAPITAL_RETURN_LABELS
+    return re.sub(r'[\s_]+non[\s_]+us$', '', label).replace('_', ' ')
+
+
+def is_capital_return(action):
+    return kind_of(action) == 'dividend' and plain_dividend_label(action) in CAPITAL_RETURN_LABELS
+
+
+def is_tax_exempted(action):
+    return kind_of(action) == 'dividend' and plain_dividend_label(action) == 'tax exempted'
+
+
+def is_dividend_adjustment(action):
+    return re.fullmatch(r'dividend\s*(\(\s*adjustment\s*\)|adjustment)', (action or '').strip().lower()) is not None
+
+
+def dividend_role(row):
+    """capital-return: not income. reversal: takes back an earlier payment, is no payment. payment: income."""
+    if is_capital_return(row.action):
+        return 'capital-return'
+    if is_dividend_adjustment(row.action) or (row.total or F(0)) < 0:
+        return 'reversal'
+    return 'payment'
+
+
+def pays_on_shares(row):
+    """A payment (of income or capital) states shares held on its record date; a reversal restates one."""
+    return (row.total or F(0)) > 0 and not is_dividend_adjustment(row.action)
 
 
 class Row:
@@ -966,7 +999,8 @@ def calculate(rows, forced_base=None, decisions=None):
         row.tax_base = F(0)
         if row.kind == 'dividend' and row.tax:
             if row.tax_currency in ('', base):
-                row.tax_base = abs(row.tax)
+                # A negative Total takes a payment back, and its tax with it.
+                row.tax_base = -abs(row.tax) if (row.total or F(0)) < 0 else abs(row.tax)
             else:
                 native = (row.shares or F(0)) * (row.price or F(0))
                 if row.price_currency == row.tax_currency and native > 0 and row.in_base and row.total and row.total > 0:
@@ -987,7 +1021,7 @@ def calculate(rows, forced_base=None, decisions=None):
             continue
         p = positions.setdefault(row.pid, dict(
             tickers={}, name='', buyVolume=F(0), buyShares=F(0), buyCount=0, sellVolume=F(0), sellShares=F(0),
-            sellCount=0, realizedResult=F(0), dividendsNet=F(0), dividendCount=0, start='', end='',
+            sellCount=0, realizedResult=F(0), dividendsNet=F(0), dividendCount=0, capitalReturned=F(0), start='', end='',
             held=F(0), balances=[], dividends=[]))
         if row.ticker:
             p['tickers'][row.ticker] = rank
@@ -1007,10 +1041,14 @@ def calculate(rows, forced_base=None, decisions=None):
             p['realizedResult'] += row.result_base or F(0)
         else:
             if row.in_base:
-                p['dividendCount'] += 1
-                p['dividendsNet'] += row.amount
+                role = dividend_role(row)
+                if role == 'capital-return':
+                    p['capitalReturned'] += row.amount
+                else:
+                    p['dividendsNet'] += row.amount
+                p['dividendCount'] += role == 'payment'
             # What the dividend was paid on is a fact about the holding, whatever currency it was paid in.
-            if row.when and row.shares and row.shares > 0:
+            if row.when and row.shares and row.shares > 0 and pays_on_shares(row):
                 p['dividends'].append((row.ms, row.day, row.shares))
         if row.kind != 'dividend' and row.when:
             p['held'] += row.adjusted if row.kind == 'buy' else -row.adjusted
@@ -1047,6 +1085,7 @@ def calculate(rows, forced_base=None, decisions=None):
             sellVolume=p['sellVolume'], sellShares=p['sellShares'], sellCount=p['sellCount'],
             netCashFlow=p['buyVolume'] - p['sellVolume'], netShareFlow=p['buyShares'] - p['sellShares'],
             realizedResult=p['realizedResult'], dividendsNet=p['dividendsNet'], dividendCount=p['dividendCount'],
+            capitalReturned=p['capitalReturned'],
             quality=quality, partialReason=reason,
             # The earliest price jump among the listings, when that is what leaves the count unconfirmed.
             priceJump=min((l['jump'] for l in own if l['jump']), key=lambda j: j['dayKey'], default=None)
@@ -1072,6 +1111,7 @@ def calculate(rows, forced_base=None, decisions=None):
     # ---- overview ------------------------------------------------------------
     fee_lines = {}
     overview = dict(baseCurrency=base, buyVolume=F(0), sellVolume=F(0), realizedPnL=F(0), dividendsNet=F(0),
+                    capitalReturns=dict(total=F(0), count=0),
                     deposits=dict(total=F(0), count=0), withdrawals=dict(total=F(0), count=0),
                     interest=dict(total=F(0), count=0), resultAdjustments=dict(total=F(0), count=0))
     for row in rows:
@@ -1085,6 +1125,10 @@ def calculate(rows, forced_base=None, decisions=None):
         elif row.kind == 'sell':
             overview['sellVolume'] += abs(row.amount)
             overview['realizedPnL'] += row.result_base or F(0)
+        elif row.kind == 'dividend' and dividend_role(row) == 'capital-return':
+            # Capital paid back: cash, not income. The count leaves reversals out.
+            overview['capitalReturns']['total'] += row.amount
+            overview['capitalReturns']['count'] += row.amount >= 0
         elif row.kind == 'dividend':
             overview['dividendsNet'] += row.amount
         elif row.kind == 'deposit':
@@ -1216,7 +1260,13 @@ def calculate(rows, forced_base=None, decisions=None):
     years = sorted({r.when.year for r in trades}, reverse=True)
 
     # ---- dividends -----------------------------------------------------------
-    payments = [rows[i] for i in order if rows[i].kind == 'dividend' and rows[i].in_base]
+    dividend_rows = [rows[i] for i in order if rows[i].kind == 'dividend' and rows[i].in_base]
+    capital_rows = [r for r in dividend_rows if dividend_role(r) == 'capital-return']
+    capital_returns = dict(total=sum((r.amount for r in capital_rows), F(0)),
+                           count=sum(1 for r in capital_rows if r.amount >= 0))
+    # Income: payments and the reversals that take them back. Only payments are counted as payments.
+    payments = [r for r in dividend_rows if dividend_role(r) != 'capital-return']
+    paid = [r for r in payments if dividend_role(r) == 'payment']
     total_tax = sum((r.tax_base or F(0) for r in payments), F(0))
     total_net = sum((r.amount for r in payments), F(0))
     total_gross = total_net + total_tax
@@ -1229,12 +1279,14 @@ def calculate(rows, forced_base=None, decisions=None):
         s['gross'] += row.amount + tax
         s['tax'] += tax
         s['net'] += row.amount
+        if dividend_role(row) == 'reversal':
+            continue
         s['paymentCount'] += 1
         s['lastDay'] = row.day
         if row.price and row.price > 0:
             s['lastPerShare'] = dict(amount=row.price, currency=row.price_currency)
     for s in by_stock.values():
-        s['averagePayment'] = s['net'] / s['paymentCount']
+        s['averagePayment'] = s['net'] / s['paymentCount'] if s['paymentCount'] else F(0)
         s['shareOfTotal'] = s['net'] * 100 / total_net if total_net > 0 else F(0)
 
     def periods(key_of):
@@ -1245,7 +1297,7 @@ def calculate(rows, forced_base=None, decisions=None):
             key = key_of(row.when)
             entry = totals.setdefault(key, dict(key=key, amount=F(0), cumulative=F(0), paymentCount=0))
             entry['amount'] += row.amount
-            entry['paymentCount'] += 1
+            entry['paymentCount'] += dividend_role(row) == 'payment'
         ordered = [totals[k] for k in sorted(totals)]
         running = F(0)
         for entry in ordered:
@@ -1320,20 +1372,22 @@ def calculate(rows, forced_base=None, decisions=None):
                      weekdays=weekdays, months=month_list),
         stats=stats,
         dividends=dict(totalGross=total_gross, totalTax=total_tax, totalNet=total_net,
-                       paymentCount=len(payments),
-                       averagePayment=total_net / len(payments) if payments else F(0),
+                       paymentCount=len(paid),
+                       averagePayment=total_net / len(paid) if paid else F(0),
                        taxShare=total_tax * 100 / total_gross if total_gross > 0 else F(0),
                        unconvertedTaxRows=unconverted, byStock=by_stock,
                        byMonth=monthly, byQuarter=quarterly,
                        medianMonth=median(monthly), medianQuarter=median(quarterly),
-                       byYear=by_year),
+                       byYear=by_year, capitalReturns=capital_returns),
         quality=dict(excludedCurrencies=dict(excluded), ignoredActions=dict(ignored),
                      appliedSplits=sorted(applied_splits), suspectedSplits=suspected_splits_out,
                      unpairedSplitRows=unusable_split_rows,
                      history=dict(incomplete=cash_shortfall is not None or missing_history > 0,
                                   cashChecked=cash_checked, cashShortfall=cash_shortfall,
                                   positionsMissingHistory=missing_history),
-                     unconvertedTaxRows=unconverted, excludedFeeRows=excluded_fees))
+                     unconvertedTaxRows=unconverted, excludedFeeRows=excluded_fees,
+                     capitalReturnRows=len(capital_rows),
+                     taxExemptedRows=sum(1 for r in dividend_rows if is_tax_exempted(r.action))))
 
 
 def js_round(value):

@@ -19,6 +19,7 @@ import {
   type DividendPeriodTotal
 } from '@/lib/portfolio/metrics/dividends'
 import { useDashboardStore } from '@/stores/useDashboardStore'
+import { describeCapitalReturned } from '@/lib/data-notes'
 import { ChartCard, ColumnPlot, KpiTile, type ColumnDatum } from '@/components/charts'
 import { Region, kpiGrid } from '@/components/features/dashboard-layout'
 import { HandCoins } from '@/components/icons'
@@ -97,13 +98,16 @@ export function DividendSection({ positionId, className }: DividendSectionProps)
 
   const { ticker, baseCurrency, summary, newestFirst, monthColumns, bestMonth } = dividends
   const totalNet = formatCurrency(summary.totalNet, baseCurrency)
+  const capitalNote = describeCapitalReturned(summary.capitalReturns.total, baseCurrency)
 
   return (
     <Region label="Dividends" id="dividend-heading" className={className}>
-      {summary.paymentCount === 0 ? (
+      {summary.payments.length === 0 ? (
         <Tile size="sm" className="flex items-center gap-2.5 px-4">
           <HandCoins size={16} className="shrink-0 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">{ticker} paid no dividends in this file.</p>
+          <p className="text-sm text-muted-foreground">
+            {ticker} paid no dividends in this file.{capitalNote && ` ${capitalNote}`}
+          </p>
         </Tile>
       ) : (
         <div className="space-y-3">
@@ -136,6 +140,7 @@ export function DividendSection({ positionId, className }: DividendSectionProps)
               }
             />
           </div>
+          {capitalNote && <TileNote>{capitalNote}</TileNote>}
 
           {monthColumns.length >= MIN_MONTHS_FOR_CHART && (
             <ChartCard
@@ -181,6 +186,8 @@ export function DividendSection({ positionId, className }: DividendSectionProps)
                     <TableRow key={`${payment.sortKey}-${index}`}>
                       <TableCell className="figure whitespace-nowrap pe-2 ps-4 text-muted-foreground sm:pe-4 sm:ps-5">
                         {formatDay(payment.day)}
+                        {/* Takes back an earlier payment: counted in the totals, not as a payment. */}
+                        {payment.reversal && <span className="ms-1.5 text-xs">reversal</span>}
                       </TableCell>
                       <TableCell className="figure hidden whitespace-nowrap text-right sm:table-cell" aria-label={`Gross dividend: ${gross}`}>
                         {gross}

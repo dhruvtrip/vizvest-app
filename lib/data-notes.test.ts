@@ -15,6 +15,7 @@ import {
 } from '@/lib/portfolio/__fixtures__/csv'
 import type { StockSplit, SuspectedSplit } from '@/lib/portfolio'
 import {
+  describeCapitalReturned,
   describeRatio,
   describeSplit,
   describeSplitSource,
@@ -606,6 +607,35 @@ describe('getDataNotes', () => {
     expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
       '2 rows are in another account currency (GBP) and left out of every figure. Your export holds no exact rate between EUR and other account currencies.',
       '2 rows are of a type the dashboard does not use: Card debit (2).'
+    ])
+  })
+})
+
+describe('notes on dividend income', () => {
+  it('says capital paid back as a dividend is not counted as income', () => {
+    const portfolio = load([
+      deposit('2024-01-01 09:00:00', 1000),
+      buy('2024-01-02 10:00:00', ACME, 10, 10),
+      dividend('2024-03-01 09:00:00', ACME, 20, { action: 'Dividend (Return of capital)' }),
+      dividend('2024-04-01 09:00:00', ACME, 5, { action: 'Dividend (Demerger)' })
+    ])
+    expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
+      '2 dividend rows pay back capital (return of capital, demerger or liquidation). ' +
+        'They are counted as cash received, not as dividend income.'
+    ])
+    expect(describeCapitalReturned(25, 'EUR')).toBe(
+      '€25.00 paid back as capital (return of capital, demerger or liquidation) is cash received, not income, and is not included.'
+    )
+    expect(describeCapitalReturned(0, 'EUR')).toBe('')
+  })
+
+  it('warns that Tax exempted can be a repayment of capital, only when such rows exist', () => {
+    const rows = [deposit('2024-01-01 09:00:00', 1000), buy('2024-01-02 10:00:00', ACME, 10, 10)]
+    expect(getDataNotes(load(rows).quality, 'EUR')).toEqual([])
+    const portfolio = load([...rows, dividend('2024-03-01 09:00:00', ACME, 6, { action: 'Dividend (Tax exempted)' })])
+    expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
+      '1 dividend is labelled Tax exempted and counted as income. Trading 212 uses that label both for ordinary dividends ' +
+        'and for repayments of share premium, which pay back capital; the export does not say which.'
     ])
   })
 })

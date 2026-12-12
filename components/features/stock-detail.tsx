@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { formatCurrency, formatDay, formatMonth, formatShares, formatSignedCurrency } from '@/lib/format'
-import { getPositionPartialExplanation, getShareCountBasis, getSplitExplanation } from '@/lib/data-notes'
+import { describeCapitalReturned, getPositionPartialExplanation, getShareCountBasis, getSplitExplanation } from '@/lib/data-notes'
 import { SHARE_EPSILON, resultInBase, type Position } from '@/lib/portfolio'
 import { monthlyVolumes } from '@/lib/portfolio/metrics/trading'
 import { useDashboardStore } from '@/stores/useDashboardStore'
@@ -234,8 +234,17 @@ export function StockDetail({ className }: StockDetailProps) {
           <KpiTile
             label="Dividends"
             value={formatCurrency(position.dividendsNet, currency)}
-            sub={position.dividendCount > 0 ? `${count(position.dividendCount, 'payment', 'payments')}, after tax` : 'None received'}
-            hint="Dividends this stock paid into your account, after tax withheld at source."
+            sub={
+              position.capitalReturned !== 0
+                ? `${formatCurrency(position.capitalReturned, currency)} capital excluded`
+                : position.dividendCount > 0
+                  ? `${count(position.dividendCount, 'payment', 'payments')}, after tax`
+                  : 'None received'
+            }
+            hint={[
+              'Dividend income this stock paid into your account, after tax withheld at source.',
+              describeCapitalReturned(position.capitalReturned, currency)
+            ].filter(Boolean).join(' ')}
           />
           <KpiTile
             label="Buy volume"

@@ -137,14 +137,32 @@ export function dividendLabel(action: unknown): string {
  */
 const CAPITAL_RETURN_LABELS: ReadonlySet<string> = new Set(['return of capital', 'demerger', 'interim liquidation'])
 
-/** True for a dividend row that returns capital (return of capital, demerger, interim liquidation). */
-export function isCapitalReturn(action: unknown): boolean {
-  if (classifyAction(action) !== 'dividend') return false
-  const label = dividendLabel(action)
+/** A dividend label without its manufactured-payment and non-US variants: `return of capital` for `RETURN_OF_CAPITAL_NON_US`. */
+function plainDividendLabel(action: unknown): string {
+  return dividendLabel(action)
     .replace(/[\s_]+manufactured[\s_]+payment$/, '')
     .replace(/[\s_]+non[\s_]+us$/, '')
     .replace(/_/g, ' ')
-  return CAPITAL_RETURN_LABELS.has(label)
+}
+
+/** True for a dividend row that returns capital (return of capital, demerger, interim liquidation). */
+export function isCapitalReturn(action: unknown): boolean {
+  if (classifyAction(action) !== 'dividend') return false
+  return CAPITAL_RETURN_LABELS.has(plainDividendLabel(action))
+}
+
+/**
+ * True for `Dividend (Tax exempted)` and its variants. Trading 212 uses the
+ * label for ordinary dividends paid without withholding tax and for
+ * repayments of share premium, which return capital; the row does not say which.
+ */
+export function isTaxExemptedDividend(action: unknown): boolean {
+  return classifyAction(action) === 'dividend' && plainDividendLabel(action) === 'tax exempted'
+}
+
+/** True for `Dividend adjustment` (or `Dividend (Adjustment)`): a correction to an earlier payment, not a payment. */
+export function isDividendAdjustment(action: unknown): boolean {
+  return /^dividend\s*(\(\s*adjustment\s*\)|adjustment)$/.test(normalise(action))
 }
 
 /** Buy order of any type (market, limit, stop, stop limit). */

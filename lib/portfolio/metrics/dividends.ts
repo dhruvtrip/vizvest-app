@@ -1,4 +1,5 @@
 import type { NormalizedTransaction } from '@/types/trading212'
+import { dividendRole } from '../income'
 import { compareText } from '../text'
 import type { Position } from '../types'
 
@@ -8,6 +9,12 @@ import type { Position } from '../types'
  * `Total` on a dividend row is the net amount that reached the account, in the
  * base currency. Gross is net plus the tax withheld at source. `Price / share`
  * on these rows is also net of that tax.
+ *
+ * Rows that pay back capital (return of capital, demerger, interim
+ * liquidation) are not income and are left out of every figure here; they are
+ * counted in `capitalReturns`. A reversal (`Dividend adjustment`, or a negative
+ * Total) counts in the amounts but is not a payment: it is in no payment count
+ * and no average's divisor.
  */
 
 export interface DividendPayment {
@@ -25,6 +32,8 @@ export interface DividendPayment {
   /** Net amount per share in `perShareCurrency`, as exported. */
   perShare: number
   perShareCurrency: string
+  /** True for a reversal of an earlier payment: counted in the amounts, not as a payment. */
+  reversal: boolean
 }
 
 export interface StockDividends {
@@ -34,12 +43,13 @@ export interface StockDividends {
   gross: number
   tax: number
   net: number
+  /** Payments, reversals left out. */
   paymentCount: number
-  /** Net income per payment. */
+  /** Net income per payment. Zero without payments. */
   averagePayment: number
   /** This stock's net income as a share of all net dividends, 0 to 100. Zero when the total is not positive. */
   shareOfTotal: number
-  /** Day of the most recent payment, `YYYY-MM-DD`. */
+  /** Day of the most recent payment (not reversal), `YYYY-MM-DD`. Empty without one. */
   lastDay: string
   /** Net per share of the most recent payment that states one. */
   lastPerShare: { amount: number; currency: string } | null
@@ -49,6 +59,7 @@ export interface DividendSummary {
   totalGross: number
   totalTax: number
   totalNet: number
+  /** Payments, reversals left out. */
   paymentCount: number
   /** Net income per payment. Zero without payments. */
   averagePayment: number
@@ -60,6 +71,8 @@ export interface DividendSummary {
   byStock: StockDividends[]
   /** Rows whose withholding tax could not be converted and is counted as zero. */
   unconvertedTaxRows: number
+  /** Capital paid back as dividends, left out of every figure above. `count` leaves reversals out. */
+  capitalReturns: { total: number; count: number }
 }
 
 export type DividendPeriod = 'month' | 'quarter' | 'year'
@@ -70,6 +83,7 @@ export interface DividendPeriodTotal {
   amount: number
   /** Running total up to and including this period. */
   cumulative: number
+  /** Payments, reversals left out. */
   paymentCount: number
 }
 
@@ -94,6 +108,7 @@ export function summarizeDividends(
 ): DividendSummary {
   const byId = new Map(positions.map((position) => [position.id, position]))
   const payments: DividendPayment[] = []
+  const capitalReturns = { total: 0, count: 0 }
   let unconvertedTaxRows = 0
 
   for (const transaction of transactions) {
@@ -101,6 +116,12 @@ export function summarizeDividends(
     const id = transaction.positionId ?? UNKNOWN_POSITION
     if (positionId !== undefined && id !== positionId) continue
 
+    const role = dividendRole(transaction)
+    if (role === 'capital-return') {
+      capitalReturns.total += transaction.totalInBaseCurrency
+      if (transaction.totalInBaseCurrency >= 0) capitalReturns.count++
+      continue
+    }
     if (transaction.withholdingTaxInBaseCurrency === null) unconvertedTaxRows++
     const tax = transaction.withholdingTaxInBaseCurrency ?? 0
     const net = transaction.totalInBaseCurrency
@@ -118,7 +139,8 @@ export function summarizeDividends(
       net,
       shares: transaction['No. of shares'] ?? 0,
       perShare: transaction['Price / share'] ?? 0,
-      perShareCurrency: transaction['Currency (Price / share)'] ?? ''
+      perShareCurrency: transaction['Currency (Price / share)'] ?? '',
+      reversal: role === 'reversal'
     })
   }
   payments.sort((a, b) => a.sortKey - b.sortKey)
@@ -145,10 +167,11 @@ export function summarizeDividends(
     stock.gross += payment.gross
     stock.tax += payment.tax
     stock.net += payment.net
+    if (payment.reversal) continue
     stock.paymentCount++
     // Payments are oldest first, so the last one seen is the most recent.
     stock.lastDay = payment.day
-    // Adjustment rows state no per-share amount; keep the last payment that does.
+    // Some payments state no per-share amount; keep the last payment that does.
     if (payment.perShare > 0) stock.lastPerShare = { amount: payment.perShare, currency: payment.perShareCurrency }
   }
 
@@ -157,8 +180,9 @@ export function summarizeDividends(
   const totalGross = sum((payment) => payment.gross)
   const totalTax = sum((payment) => payment.tax)
   const totalNet = sum((payment) => payment.net)
+  const paymentCount = payments.filter((payment) => !payment.reversal).length
   for (const stock of stocks.values()) {
-    stock.averagePayment = stock.net / stock.paymentCount
+    stock.averagePayment = stock.paymentCount > 0 ? stock.net / stock.paymentCount : 0
     stock.shareOfTotal = totalNet > 0 ? (stock.net / totalNet) * 100 : 0
   }
 
@@ -166,12 +190,13 @@ export function summarizeDividends(
     totalGross,
     totalTax,
     totalNet,
-    paymentCount: payments.length,
-    averagePayment: payments.length > 0 ? totalNet / payments.length : 0,
+    paymentCount,
+    averagePayment: paymentCount > 0 ? totalNet / paymentCount : 0,
     taxShare: totalGross > 0 ? (totalTax / totalGross) * 100 : 0,
     payments,
     byStock: [...stocks.values()].sort((a, b) => b.net - a.net || compareText(a.ticker, b.ticker)),
-    unconvertedTaxRows
+    unconvertedTaxRows,
+    capitalReturns
   }
 }
 
@@ -190,7 +215,7 @@ export function dividendsByPeriod(payments: DividendPayment[], period: DividendP
     const key = periodKey(payment.day, period)
     const entry = totals.get(key) ?? { key, amount: 0, cumulative: 0, paymentCount: 0 }
     entry.amount += payment.net
-    entry.paymentCount++
+    if (!payment.reversal) entry.paymentCount++
     totals.set(key, entry)
   }
   const ordered = [...totals.values()].sort((a, b) => compareText(a.key, b.key))

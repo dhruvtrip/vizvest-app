@@ -1,6 +1,7 @@
 import type { NormalizedTransaction } from '@/types/trading212'
 import { compareText } from './text'
 import { SHARE_EPSILON } from './ledger'
+import { dividendRole, paysOnShares } from './income'
 import { resultInBase } from './normalize'
 import { daysBetween } from './time'
 import type { Listing, PartialReason, Position, SplitSource, StockSplit } from './types'
@@ -29,6 +30,7 @@ interface Draft {
   realizedResult: number
   dividendsNet: number
   dividendCount: number
+  capitalReturned: number
   start: string
   end: string
   /** Shares the file's trades add up to after each trade, in today's units. Oldest first. */
@@ -147,6 +149,7 @@ export function buildPositions(
         realizedResult: 0,
         dividendsNet: 0,
         dividendCount: 0,
+        capitalReturned: 0,
         start: '',
         end: '',
         balances: [],
@@ -177,11 +180,14 @@ export function buildPositions(
       draft.realizedResult += resultInBase(transaction) ?? 0
     } else {
       if (transaction.inBaseCurrency) {
-        draft.dividendCount++
-        draft.dividendsNet += transaction.totalInBaseCurrency
+        // Capital paid back is not income; a reversal changes income but is no payment.
+        const role = dividendRole(transaction)
+        if (role === 'capital-return') draft.capitalReturned += transaction.totalInBaseCurrency
+        else draft.dividendsNet += transaction.totalInBaseCurrency
+        if (role === 'payment') draft.dividendCount++
       }
       const shares = transaction['No. of shares']
-      if (transaction.when && typeof shares === 'number' && shares > 0) {
+      if (transaction.when && typeof shares === 'number' && shares > 0 && paysOnShares(transaction)) {
         draft.dividends.push({ sortKey: transaction.when.sortKey, dayKey: transaction.when.dayKey, shares })
       }
     }
@@ -246,6 +252,7 @@ export function buildPositions(
       realizedResult: draft.realizedResult,
       dividendsNet: draft.dividendsNet,
       dividendCount: draft.dividendCount,
+      capitalReturned: draft.capitalReturned,
       quality,
       partialReason,
       priceJump:

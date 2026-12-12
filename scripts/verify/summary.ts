@@ -67,6 +67,7 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
           realizedResult: p.realizedResult,
           dividendsNet: p.dividendsNet,
           dividendCount: p.dividendCount,
+          capitalReturned: p.capitalReturned,
           quality: p.quality,
           partialReason: p.partialReason,
           priceJump: p.priceJump,
@@ -95,6 +96,7 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
       averagePayment: dividends.averagePayment,
       taxShare: dividends.taxShare,
       unconvertedTaxRows: dividends.unconvertedTaxRows,
+      capitalReturns: dividends.capitalReturns,
       byStock: Object.fromEntries(
         dividends.byStock.map((s) => [
           s.positionId,
@@ -137,7 +139,9 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
       unpairedSplitRows: portfolio.quality.unpairedSplitRows,
       history: portfolio.quality.history,
       unconvertedTaxRows: portfolio.quality.unconvertedTaxRows,
-      excludedFeeRows: portfolio.quality.excludedFeeRows
+      excludedFeeRows: portfolio.quality.excludedFeeRows,
+      capitalReturnRows: portfolio.quality.capitalReturnRows,
+      taxExemptedRows: portfolio.quality.taxExemptedRows
     }
   }
 }

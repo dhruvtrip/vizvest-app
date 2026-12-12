@@ -67,6 +67,9 @@ function QualityBadge({ position }: { position: Position }) {
 function tileFigures(position: Position): Figure[] {
   const currency = position.baseCurrency
   if (position.buyCount + position.sellCount === 0) {
+    if (position.dividendsNet === 0 && position.capitalReturned !== 0) {
+      return [{ label: 'Capital returned', value: formatCurrency(position.capitalReturned, currency) }]
+    }
     return [{ label: 'Dividends', value: formatCurrency(position.dividendsNet, currency) }]
   }
   const result: Figure = {

@@ -1,5 +1,6 @@
 import type { NormalizedTransaction } from '@/types/trading212'
 import { compareText } from '../text'
+import { dividendRole } from '../income'
 import { feesOf, resultInBase } from '../normalize'
 import type { Portfolio } from '../types'
 
@@ -28,8 +29,13 @@ export interface OverviewMetrics {
   realizedPnL: number
   /** Result adjustment rows, counted in `realizedPnL`. They name no stock, so no position shows them. */
   resultAdjustments: CashLine
-  /** Net dividends received. Negative adjustments reduce it. */
+  /** Net dividend income received. Reversals reduce it; capital returned is not in it. */
   dividendsNet: number
+  /**
+   * Capital paid back as a dividend (return of capital, demerger, interim
+   * liquidation): cash received, but not income. `count` leaves reversals out.
+   */
+  capitalReturns: CashLine
   fees: { total: number; lines: FeeLine[] }
   deposits: CashLine
   withdrawals: CashLine
@@ -72,6 +78,7 @@ export function calculateOverview(portfolio: Portfolio): OverviewMetrics {
     netInvested: 0,
     realizedPnL: 0,
     dividendsNet: 0,
+    capitalReturns: { total: 0, count: 0 },
     fees: summarizeFees(portfolio.transactions),
     deposits: { total: 0, count: 0 },
     withdrawals: { total: 0, count: 0 },
@@ -97,7 +104,12 @@ export function calculateOverview(portfolio: Portfolio): OverviewMetrics {
         metrics.realizedPnL += resultInBase(transaction) ?? 0
         break
       case 'dividend':
-        metrics.dividendsNet += total
+        if (dividendRole(transaction) !== 'capital-return') {
+          metrics.dividendsNet += total
+        } else {
+          metrics.capitalReturns.total += total
+          if (total >= 0) metrics.capitalReturns.count++
+        }
         break
       case 'deposit':
         metrics.deposits.total += total

@@ -1,4 +1,6 @@
 import type { NormalizedTransaction, Trading212Transaction } from '@/types/trading212'
+import { isTaxExemptedDividend } from '@/lib/transaction-utils'
+import { dividendRole } from './income'
 import { buildLedger, ratioLabel } from './ledger'
 import { detectBaseCurrency, feesOf, normalizeTransactions } from './normalize'
 import { buildPositions } from './positions'
@@ -90,13 +92,18 @@ function checkHistory(
   }
 }
 
-type RowQuality = Pick<DataQuality, 'excludedCurrencies' | 'ignoredActions' | 'unconvertedTaxRows' | 'excludedFeeRows'>
+type RowQuality = Pick<
+  DataQuality,
+  'excludedCurrencies' | 'ignoredActions' | 'unconvertedTaxRows' | 'excludedFeeRows' | 'capitalReturnRows' | 'taxExemptedRows'
+>
 
 function assessQuality(transactions: NormalizedTransaction[], baseCurrency: string): RowQuality {
   const excluded = new Map<string, number>()
   const ignored = new Map<string, number>()
   let unconvertedTaxRows = 0
   let excludedFeeRows = 0
+  let capitalReturnRows = 0
+  let taxExemptedRows = 0
 
   for (const transaction of transactions) {
     // A split row with a partner is used by the ledger; the others are counted there.
@@ -113,7 +120,12 @@ function assessQuality(transactions: NormalizedTransaction[], baseCurrency: stri
       excluded.set(currency, (excluded.get(currency) ?? 0) + 1)
       continue
     }
-    if (transaction.kind === 'dividend' && transaction.withholdingTaxInBaseCurrency === null) unconvertedTaxRows++
+    if (transaction.kind === 'dividend') {
+      // Capital returned is in no dividend figure, so neither is its tax.
+      if (dividendRole(transaction) === 'capital-return') capitalReturnRows++
+      else if (transaction.withholdingTaxInBaseCurrency === null) unconvertedTaxRows++
+      if (isTaxExemptedDividend(transaction.Action)) taxExemptedRows++
+    }
     if (feesOf(transaction).some((fee) => fee.currency !== '' && fee.currency !== baseCurrency)) excludedFeeRows++
   }
 
@@ -122,7 +134,9 @@ function assessQuality(transactions: NormalizedTransaction[], baseCurrency: stri
     excludedCurrencies: [...excluded].map(([currency, rowCount]) => ({ currency, rowCount })).sort(byCount),
     ignoredActions: [...ignored].map(([action, rowCount]) => ({ action, rowCount })).sort(byCount),
     unconvertedTaxRows,
-    excludedFeeRows
+    excludedFeeRows,
+    capitalReturnRows,
+    taxExemptedRows
   }
 }
 

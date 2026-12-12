@@ -198,7 +198,31 @@ export function getDataNotes(quality: DataQuality, baseCurrency: string): string
     notes.push(`${plural(ignoredRows, 'row is', 'rows are')} of a type the dashboard does not use: ${list}.`)
   }
 
+  if (quality.capitalReturnRows > 0) {
+    notes.push(
+      `${plural(quality.capitalReturnRows, 'dividend row pays', 'dividend rows pay')} back capital (return of capital, ` +
+        'demerger or liquidation). They are counted as cash received, not as dividend income.'
+    )
+  }
+
+  if (quality.taxExemptedRows > 0) {
+    notes.push(
+      `${plural(quality.taxExemptedRows, 'dividend is', 'dividends are')} labelled Tax exempted and counted as income. ` +
+        'Trading 212 uses that label both for ordinary dividends and for repayments of share premium, which pay back capital; ' +
+        'the export does not say which.'
+    )
+  }
+
   return notes
+}
+
+/** `€24.00 of capital paid back as dividends …`: why an amount is not in the dividend figures. Empty when it is zero. */
+export function describeCapitalReturned(amount: number, currency: string): string {
+  if (amount === 0) return ''
+  return (
+    `${formatCurrency(amount, currency)} paid back as capital (return of capital, demerger or liquidation) ` +
+    'is cash received, not income, and is not included.'
+  )
 }
 
 const MISSING_CAUSE = 'Either some were bought before the file starts, or a stock split is missing from it.'

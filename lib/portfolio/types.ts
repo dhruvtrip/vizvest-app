@@ -115,8 +115,12 @@ export interface Position {
   netShareFlow: number
   /** Sum of the Result column over the position's sells: profit before fees. */
   realizedResult: number
+  /** Net dividend income: payments less reversals, capital returned left out. */
   dividendsNet: number
+  /** Dividend payments, reversals left out. */
   dividendCount: number
+  /** Capital paid back as a dividend (return of capital, demerger, interim liquidation). Not income. */
+  capitalReturned: number
   quality: PositionQuality
   partialReason: PartialReason | null
   /** The earliest unconfirmed price jump among the listings, when `partialReason` is `jump`. */
@@ -244,6 +248,10 @@ export interface DataQuality {
   unconvertedTaxRows: number
   /** Fee amounts in another currency, left out of the fee total. */
   excludedFeeRows: number
+  /** Dividend rows in the base currency that return capital: counted as cash received, not as income. */
+  capitalReturnRows: number
+  /** `Dividend (Tax exempted)` rows in the base currency: counted as income, though the label also covers repayments of share premium. */
+  taxExemptedRows: number
 }
 
 export interface Portfolio {
