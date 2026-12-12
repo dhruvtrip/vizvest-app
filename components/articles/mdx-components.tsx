@@ -20,6 +20,14 @@ export const prose = {
   strong: 'font-medium text-foreground',
 }
 
+interface FigureProps {
+  src: string
+  alt: string
+  caption: string
+  width: number
+  height: number
+}
+
 interface MDXOptions {
   /** Slugs of live articles. A link to any other article renders as text until it goes live. */
   liveSlugs?: ReadonlySet<string>
@@ -91,6 +99,23 @@ export function getMDXComponents({ liveSlugs }: MDXOptions = {}): MDXComponents 
       />
     ),
     hr: () => <hr className="my-12 border-0 border-t border-border" />,
+    // <Figure> in MDX: an image with its real size (no layout shift) and a caption.
+    // Screenshots of the dashboard use made-up data and say so in the caption.
+    Figure: ({ src, alt, caption, width, height }: FigureProps) => (
+      <figure className="my-8">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt={alt}
+          width={width}
+          height={height}
+          loading="lazy"
+          decoding="async"
+          className="image-outline block h-auto w-full rounded-2xl"
+        />
+        <figcaption className="mt-3 text-sm font-normal leading-6 text-muted-foreground">{caption}</figcaption>
+      </figure>
+    ),
     strong: ({ children }) => <strong className={prose.strong}>{children}</strong>,
     em: ({ children }) => <em className="italic">{children}</em>,
     table: ({ children }) => (

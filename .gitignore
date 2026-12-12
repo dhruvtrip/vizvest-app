@@ -48,3 +48,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+/scripts/screenshots/out/
+/scripts/screenshots/example-export.csv

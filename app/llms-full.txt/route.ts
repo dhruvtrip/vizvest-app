@@ -1,5 +1,5 @@
 import { getArticleBySlug, getArticles } from '@/lib/articles'
-import { llmsFaqs, llmsIntro, textResponse } from '@/lib/llms'
+import { articleToMarkdown, llmsFaqs, llmsIntro, textResponse } from '@/lib/llms'
 import { absoluteUrl } from '@/lib/site'
 
 // Hourly, so scheduled articles are included on their publish date.
@@ -7,8 +7,10 @@ export const revalidate = 3600
 
 export function GET() {
   const lines = [...llmsIntro(), ...llmsFaqs()]
+  const articles = getArticles()
+  const liveSlugs = new Set(articles.map((a) => a.slug))
 
-  for (const { slug } of getArticles()) {
+  for (const { slug } of articles) {
     const article = getArticleBySlug(slug)
     if (!article) continue
     const { meta, content } = article
@@ -22,7 +24,7 @@ export function GET() {
       '',
       `> ${meta.description}`,
       '',
-      content.trim(),
+      articleToMarkdown(content, liveSlugs),
       ''
     )
     if (meta.faqs && meta.faqs.length > 0) {

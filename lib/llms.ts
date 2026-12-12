@@ -1,6 +1,7 @@
 import { FAQS } from '@/components/landing/faq-data'
 import type { ArticleMeta } from '@/types/article'
 import { absoluteUrl } from '@/lib/site'
+import { isPendingArticleLink } from '@/lib/article-links'
 
 /**
  * Text for /llms.txt and /llms-full.txt (https://llmstxt.org). AI assistants
@@ -77,3 +78,26 @@ export function textResponse(lines: string[]): Response {
     },
   })
 }
+
+/** Reads one attribute of a JSX tag written in an article: name="value". */
+function attribute(tag: string, name: string): string {
+  return new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1] ?? ''
+}
+
+/**
+ * An article's MDX as plain Markdown for llms-full.txt: <Figure> tags become a
+ * Markdown image with its caption, site links become absolute, and links to
+ * articles that are not live yet become plain text (they would 404).
+ */
+export function articleToMarkdown(content: string, liveSlugs: ReadonlySet<string>): string {
+  return content
+    .replace(/<Figure\b[^>]*\/>/g, (tag) => {
+      const src = attribute(tag, 'src')
+      return `![${attribute(tag, 'alt')}](${src.startsWith('/') ? absoluteUrl(src) : src})\n\n*${attribute(tag, 'caption')}*`
+    })
+    .replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, (_match, text: string, href: string) =>
+      isPendingArticleLink(href, liveSlugs) ? text : `[${text}](${absoluteUrl(href)})`
+    )
+    .trim()
+}
+
