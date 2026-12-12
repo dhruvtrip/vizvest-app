@@ -20,7 +20,13 @@ Rules
 * Realised profit = sum of the Result column on sells, plus the Total of every
   "Result adjustment" row (cash, tied to no stock).
 * Fees = every column whose name contains fee, tax, duty, levy or commission, except
-  Withholding tax.
+  Withholding tax (and the conversion amounts below).
+* A "Currency conversion" row with no fee column filled states its fee in Total
+  when it proves so: "Currency conversion from amount" and "... to amount" are
+  given, Total is in the currency converted to, and |Total| is at most 1% of the
+  amount received. That fee is the line "Currency conversion fee (cash
+  conversions)". A conversion whose fee is not known is reported as unused.
+  Any conversion row turns the cash check off.
 * Dividends: Total is the net received. Withholding tax is used as is when it
   is in the base currency (negative on a row with a negative Total, which takes
   its tax back), otherwise multiplied by Total / (shares x price).
@@ -110,10 +116,14 @@ SHARES_IN = {'stock distribution', 'custom stock distribution', 'spin off', 'spi
 SHARES_OUT = {'transfer out'}
 POSITION_KINDS = {'buy', 'sell', 'dividend', 'split-close', 'split-open', 'split-single', 'shares-in', 'shares-out'}
 # Recognised but not used yet: reported like unknown rows.
-NOT_YET_USED = {'shares-in', 'shares-out', 'split-single', 'conversion'}
+NOT_YET_USED = {'shares-in', 'shares-out', 'split-single'}
 CAPITAL_RETURN_LABELS = {'return of capital', 'demerger', 'interim liquidation'}
 SPLIT_KINDS = {'split-close', 'split-open'}
-NOT_A_FEE = {'Price / share', 'Result', 'Total', 'Withholding tax', 'Charge amount'}
+NOT_A_FEE = {'Price / share', 'Result', 'Total', 'Withholding tax', 'Charge amount',
+             'Currency conversion from amount', 'Currency conversion to amount'}
+CONVERSION_FEE_NAME = 'Currency conversion fee (cash conversions)'
+# A conversion's Total is read as its fee only up to this share of the amount received.
+CONVERSION_FEE_MAX_SHARE = F(1, 100)
 WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 REASON_PRIORITY = ['shortfall', 'mismatch', 'dividend', 'jump', 'currency', 'untraded']
 # Most trusted first: when two listings state the same split, the better source describes it.
@@ -265,6 +275,9 @@ def read_file(path):
         row.currency = currency_of('Total')
         row.tax = number(cell.get('Withholding tax'))
         row.tax_currency = currency_of('Withholding tax')
+        row.from_amount = number(cell.get('Currency conversion from amount'))
+        row.to_amount = number(cell.get('Currency conversion to amount'))
+        row.to_currency = currency_of('Currency conversion to amount')
         row.fees = []
         for name in names:
             if name in NOT_A_FEE or re.match(r'(?i)currency\s*\(', name):
@@ -983,6 +996,14 @@ def calculate(rows, forced_base=None, decisions=None):
         row.day = row.when.strftime('%Y-%m-%d') if row.when else ''
         row.in_base = row.currency == base
         row.amount = row.total if (row.in_base and row.total is not None) else F(0)
+        # A currency conversion with no fee columns states its fee in Total, when the row proves it:
+        # both amounts given, Total in the currency converted to and at most 1% of the amount received.
+        row.fee_from_total = bool(row.kind == 'conversion' and not row.fees and row.from_amount is not None
+                                  and row.to_amount and row.to_currency and row.currency == row.to_currency
+                                  and abs(row.total or F(0)) <= abs(row.to_amount) * CONVERSION_FEE_MAX_SHARE)
+        row.fee_known = bool(row.fees) or row.fee_from_total
+        if row.fee_from_total and row.total:
+            row.fees = [(CONVERSION_FEE_NAME, abs(row.total), row.to_currency)]
         row.fee_total = sum((a for _, a, c in row.fees if (c or row.currency) == base), F(0))
         # A zero-price, zero-total sell gives shares up in a takeover paid in shares: no sale.
         if row.kind == 'sell' and row.price == 0 and (row.total or F(0)) == 0:
@@ -1325,8 +1346,18 @@ def calculate(rows, forced_base=None, decisions=None):
 
     # ---- data quality --------------------------------------------------------
     excluded, ignored, excluded_fees = Counter(), Counter(), 0
+    conversion_rows = fees_from_total = 0
     for row in rows:
-        if row.kind == 'other' or row.kind in NOT_YET_USED:
+        if row.kind == 'conversion':
+            conversion_rows += 1
+            if not row.fee_known:
+                ignored[row.action or '(no action)'] += 1  # used for its fee alone
+                continue
+            fees_from_total += row.fee_from_total
+            # Fees count from rows in the base currency, in the base currency.
+            if any(not row.in_base or (c or base) != base for _, _, c in row.fees):
+                excluded_fees += 1
+        elif row.kind == 'other' or row.kind in NOT_YET_USED:
             ignored[row.action or '(no action)'] += 1
         elif row.kind in MONEY_KINDS:
             if not row.in_base:
@@ -1336,8 +1367,9 @@ def calculate(rows, forced_base=None, decisions=None):
 
     # Cash: what every row adds to or takes from the account, in time order. Rows of the same
     # second are one step, because a file may list a purchase ahead of the deposit that paid for it.
-    # Rows the dashboard leaves out may have moved cash too, so with any of them the check is off.
-    cash_checked = not excluded and not ignored
+    # Rows the dashboard leaves out may have moved cash too, so with any of them the check is off,
+    # as with any currency conversion: it moves cash between currencies at a rate the file does not hold.
+    cash_checked = not excluded and not ignored and conversion_rows == 0
     cash_shortfall = None
     if cash_checked:
         steps = {}
@@ -1387,7 +1419,8 @@ def calculate(rows, forced_base=None, decisions=None):
                                   positionsMissingHistory=missing_history),
                      unconvertedTaxRows=unconverted, excludedFeeRows=excluded_fees,
                      capitalReturnRows=len(capital_rows),
-                     taxExemptedRows=sum(1 for r in dividend_rows if is_tax_exempted(r.action))))
+                     taxExemptedRows=sum(1 for r in dividend_rows if is_tax_exempted(r.action)),
+                     conversionRows=conversion_rows, conversionFeesFromTotal=fees_from_total))
 
 
 def js_round(value):

@@ -252,6 +252,14 @@ export interface DataQuality {
   capitalReturnRows: number
   /** `Dividend (Tax exempted)` rows in the base currency: counted as income, though the label also covers repayments of share premium. */
   taxExemptedRows: number
+  /**
+   * `Currency conversion` rows, in any currency. They move cash between the
+   * account's currencies, so with any of them the cash balance is not checked.
+   * Those whose fee is not known are also in `ignoredActions`.
+   */
+  conversionRows: number
+  /** Conversion rows whose fee was read from their Total (`conversionFeeFromTotal`). */
+  conversionFeesFromTotal: number
 }
 
 export interface Portfolio {

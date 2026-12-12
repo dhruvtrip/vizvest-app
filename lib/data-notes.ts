@@ -1,5 +1,14 @@
 import type { PartialDataWarning } from '@/types/trading212'
-import type { DataQuality, Portfolio, Position, SplitSource, StockSplit, SuspectedSplit } from '@/lib/portfolio'
+import {
+  CONVERSION_FEE_MAX_SHARE,
+  CONVERSION_FEE_NAME,
+  type DataQuality,
+  type Portfolio,
+  type Position,
+  type SplitSource,
+  type StockSplit,
+  type SuspectedSplit
+} from '@/lib/portfolio'
 import { formatCount, formatCurrency, formatDay, formatShares } from '@/lib/format'
 
 /**
@@ -210,6 +219,14 @@ export function getDataNotes(quality: DataQuality, baseCurrency: string): string
       `${plural(quality.taxExemptedRows, 'dividend is', 'dividends are')} labelled Tax exempted and counted as income. ` +
         'Trading 212 uses that label both for ordinary dividends and for repayments of share premium, which pay back capital; ' +
         'the export does not say which.'
+    )
+  }
+
+  if (quality.conversionFeesFromTotal > 0) {
+    notes.push(
+      `The fee on ${plural(quality.conversionFeesFromTotal, 'currency conversion', 'currency conversions')} is read from ` +
+        `the row's Total and shown as "${CONVERSION_FEE_NAME}". Trading 212 does not document these rows, so each Total ` +
+        `was checked to be in the currency converted to and no more than ${CONVERSION_FEE_MAX_SHARE * 100}% of the amount received.`
     )
   }
 

@@ -1,4 +1,4 @@
-import { ACME, GLOBEX, buy, deposit, dividend } from '@/lib/portfolio/__fixtures__/csv'
+import { ACME, CONVERSION_HEADER, GLOBEX, buy, conversion, deposit, dividend, sell } from '@/lib/portfolio/__fixtures__/csv'
 import type { Scenario } from './base'
 
 /** Income and cash: capital returned as dividends, dividend reversals, currency conversions, exports missing a data category. */
@@ -44,6 +44,57 @@ export const INCOME_AND_CASH_SCENARIOS: Scenario[] = [
         dividend('2023-05-02 08:00:00', ACME, -1, { action: 'Dividend adjustment', perShare: 0.85, currency: 'USD', tax: 0.2, taxCurrency: 'USD' }),
         // A stock whose only row is a reversal: income, but no payment.
         dividend('2023-06-01 08:00:00', GLOBEX, -2, { action: 'Dividend (Ordinary)', perShare: 0 })
+      ]
+    }]
+  },
+  {
+    name: 'currency conversions whose Total is the fee',
+    files: [{
+      header: CONVERSION_HEADER,
+      rows: [
+        deposit('2023-01-02 09:00:00', 1000),
+        // Fee in the currency converted to: USD, not the account's, so not in the fee total.
+        conversion('2023-01-03 09:00:00', [100, 'EUR'], [108, 'USD'], 0.16),
+        conversion('2023-01-04 09:00:00', [50, 'USD'], [46.2, 'EUR'], 0.07),
+        // At the bound: 1% of the amount received.
+        conversion('2023-01-05 09:00:00', [1.1, 'USD'], [1, 'EUR'], 0.01),
+        conversion('2023-01-06 09:00:00', [10, 'USD'], [9.2, 'EUR'], 0),
+        // Fee columns filled: read from them, not from Total as well.
+        conversion('2023-01-07 09:00:00', [20, 'USD'], [18.4, 'EUR'], 0.03, {
+          'Currency conversion fee': 0.03,
+          'Currency (Currency conversion fee)': 'EUR'
+        }),
+        buy('2023-01-08 10:00:00', ACME, 10, 50),
+        sell('2023-02-08 10:00:00', ACME, 5, 60, 50)
+      ]
+    }]
+  },
+  {
+    name: 'currency conversions that do not prove their fee are reported',
+    files: [{
+      header: CONVERSION_HEADER,
+      rows: [
+        deposit('2023-01-02 09:00:00', 1000),
+        // Total in the currency converted from.
+        conversion('2023-01-03 09:00:00', [100, 'EUR'], [108, 'USD'], 0.15, { 'Currency (Total)': 'EUR' }),
+        // More than 1% of the amount received: not a fee.
+        conversion('2023-01-04 09:00:00', [100, 'USD'], [92, 'EUR'], 92),
+        conversion('2023-01-05 09:00:00', [100, 'USD'], [92, 'EUR'], 0.93),
+        // An amount missing.
+        conversion('2023-01-06 09:00:00', [100, 'USD'], [92, 'EUR'], 0.14, { 'Currency conversion from amount': '' }),
+        conversion('2023-01-07 09:00:00', [100, 'USD'], [92, 'EUR'], 0.14, { 'Currency (Currency conversion to amount)': '' }),
+        // Spends more than was paid in, but conversions moved cash the file cannot value: no conclusion.
+        buy('2023-01-08 10:00:00', ACME, 30, 50)
+      ]
+    }]
+  },
+  {
+    name: 'currency conversion in an export without the amount columns',
+    files: [{
+      rows: [
+        deposit('2023-01-02 09:00:00', 1000),
+        { Action: 'Currency conversion', Time: '2023-01-03 09:00:00', ID: 'C1', Total: 0.15, 'Currency (Total)': 'EUR' },
+        buy('2023-01-08 10:00:00', GLOBEX, 30, 50)
       ]
     }]
   }

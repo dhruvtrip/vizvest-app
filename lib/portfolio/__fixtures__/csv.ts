@@ -241,3 +241,33 @@ export function position(portfolio: Portfolio, positionId: string): Position {
 
 export const ACME = { isin: 'XX0000000001', ticker: 'ACME', name: 'Acme Corp' }
 export const GLOBEX = { isin: 'XX0000000002', ticker: 'GLBX', name: 'Globex' }
+
+/** The columns a `Currency conversion` row fills besides `Total`, as seen in exports. */
+export const CONVERSION_COLUMNS = [
+  'Currency conversion from amount',
+  'Currency (Currency conversion from amount)',
+  'Currency conversion to amount',
+  'Currency (Currency conversion to amount)'
+]
+
+/** `FULL_HEADER` with the conversion columns. */
+export const CONVERSION_HEADER = [...FULL_HEADER, ...CONVERSION_COLUMNS]
+
+/**
+ * A `Currency conversion` row: `from` converted into `to`, the fee charged
+ * stated in `Total` in the currency converted to. Override any column with `extra`.
+ */
+export function conversion(time: string, from: [number, string], to: [number, string], fee: number, extra: Row = {}): Row {
+  return {
+    Action: 'Currency conversion',
+    Time: time,
+    ID: id(),
+    Total: fee,
+    'Currency (Total)': to[1],
+    'Currency conversion from amount': from[0],
+    'Currency (Currency conversion from amount)': from[1],
+    'Currency conversion to amount': to[0],
+    'Currency (Currency conversion to amount)': to[1],
+    ...extra
+  }
+}

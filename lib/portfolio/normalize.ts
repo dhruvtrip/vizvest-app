@@ -38,8 +38,8 @@ export function getCurrencySummary(transactions: Trading212Transaction[]): Recor
   return summary
 }
 
-/** The row's fee columns. Rows built without the CSV parser fall back to the conversion fee field. */
-export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
+/** The row's own fee columns. Rows built without the CSV parser fall back to the conversion fee field. */
+function feeColumnsOf(transaction: Trading212Transaction): FeeEntry[] {
   if (transaction.fees) return transaction.fees
   const fee = transaction['Currency conversion fee']
   if (typeof fee !== 'number' || fee === 0) return []
@@ -48,6 +48,55 @@ export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
     amount: Math.abs(fee),
     currency: upper(transaction['Currency (Currency conversion fee)'])
   }]
+}
+
+/** Fee line of the fees read from `Currency conversion` rows (cash converted between the account's currencies). */
+export const CONVERSION_FEE_NAME = 'Currency conversion fee (cash conversions)'
+
+/**
+ * The largest fee, as a share of the amount received, that a conversion row's
+ * Total is read as. Trading 212 charges 0.15% on conversions; the margin
+ * leaves room for rounding to the cent on small amounts, and rules out a Total
+ * that is the amount converted rather than the fee.
+ */
+export const CONVERSION_FEE_MAX_SHARE = 0.01
+
+/**
+ * The fee a `Currency conversion` row states in its Total, or null when the
+ * row does not prove that is what its Total is. Trading 212 does not document
+ * these rows; exports examined so far put the fee in Total, in the currency
+ * converted to, next to `Currency conversion from amount` and `… to amount`.
+ * Read only when both amounts are there, Total is in the currency converted
+ * to, and it is no more than `CONVERSION_FEE_MAX_SHARE` of the amount received.
+ * A row with fee columns of its own is read from those instead (`feesOf`).
+ */
+export function conversionFeeFromTotal(transaction: Trading212Transaction): FeeEntry | null {
+  if (classifyAction(transaction.Action) !== 'conversion' || feeColumnsOf(transaction).length > 0) return null
+  const from = transaction['Currency conversion from amount']
+  const to = transaction['Currency conversion to amount']
+  const toCurrency = upper(transaction['Currency (Currency conversion to amount)'])
+  const total = typeof transaction.Total === 'number' ? Math.abs(transaction.Total) : NaN
+  if (typeof from !== 'number' || typeof to !== 'number' || to === 0 || !toCurrency) return null
+  if (upper(transaction['Currency (Total)']) !== toCurrency || !(total <= Math.abs(to) * CONVERSION_FEE_MAX_SHARE * (1 + 1e-9))) {
+    return null
+  }
+  return { name: CONVERSION_FEE_NAME, amount: total, currency: toCurrency }
+}
+
+/** True when the fee of a `Currency conversion` row is known: from its fee columns, or from its Total. */
+export function conversionFeeKnown(transaction: Trading212Transaction): boolean {
+  return feeColumnsOf(transaction).length > 0 || conversionFeeFromTotal(transaction) !== null
+}
+
+/**
+ * The row's fees: its fee columns, or for a `Currency conversion` row without
+ * any, the fee its Total states (`conversionFeeFromTotal`).
+ */
+export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
+  const columns = feeColumnsOf(transaction)
+  if (columns.length > 0) return columns
+  const fromTotal = conversionFeeFromTotal(transaction)
+  return fromTotal && fromTotal.amount > 0 ? [fromTotal] : []
 }
 
 /**

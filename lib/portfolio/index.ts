@@ -2,13 +2,19 @@ import type { NormalizedTransaction, Trading212Transaction } from '@/types/tradi
 import { isTaxExemptedDividend } from '@/lib/transaction-utils'
 import { dividendRole } from './income'
 import { buildLedger, ratioLabel } from './ledger'
-import { detectBaseCurrency, feesOf, normalizeTransactions } from './normalize'
+import { conversionFeeFromTotal, conversionFeeKnown, detectBaseCurrency, feesOf, normalizeTransactions } from './normalize'
 import { buildPositions } from './positions'
 import { compareText } from './text'
 import type { DataQuality, HistoryCheck, Portfolio, Position, SplitDecisions, SplitRatio, SuspectedSplit } from './types'
 
 export * from './types'
-export { detectBaseCurrency, getCurrencySummary, resultInBase } from './normalize'
+export {
+  CONVERSION_FEE_MAX_SHARE,
+  CONVERSION_FEE_NAME,
+  detectBaseCurrency,
+  getCurrencySummary,
+  resultInBase
+} from './normalize'
 export {
   MIN_SPLIT_EVIDENCE,
   PRICE_JUMP_MAX_GAP_DAYS,
@@ -21,7 +27,7 @@ export { DIVIDEND_LOOKBACK_DAYS } from './positions'
 const MONEY_KINDS = new Set(['buy', 'sell', 'dividend', 'deposit', 'withdrawal', 'interest', 'adjustment'])
 
 /** Kinds the engine recognises but does not use yet: reported like unknown rows. */
-const NOT_YET_USED: ReadonlySet<NormalizedTransaction['kind']> = new Set(['shares-in', 'shares-out', 'split-single', 'conversion'])
+const NOT_YET_USED: ReadonlySet<NormalizedTransaction['kind']> = new Set(['shares-in', 'shares-out', 'split-single'])
 
 /**
  * How far below zero the running cash balance may dip before it counts as
@@ -76,10 +82,12 @@ const MISSING_HISTORY = new Set(['shortfall', 'mismatch', 'dividend', 'untraded'
 function checkHistory(
   transactions: NormalizedTransaction[],
   positions: Position[],
-  quality: Pick<DataQuality, 'excludedCurrencies' | 'ignoredActions'>
+  quality: Pick<DataQuality, 'excludedCurrencies' | 'ignoredActions' | 'conversionRows'>
 ): HistoryCheck {
   // Rows the dashboard leaves out may have moved cash, so the balance means nothing with any of them present.
-  const cashChecked = quality.excludedCurrencies.length === 0 && quality.ignoredActions.length === 0
+  // Nor with a currency conversion: it moves cash between currencies, and the file holds no rate between them.
+  const cashChecked =
+    quality.excludedCurrencies.length === 0 && quality.ignoredActions.length === 0 && quality.conversionRows === 0
   const shortfall = cashChecked ? cashShortfall(transactions) : null
   const positionsMissingHistory = positions.filter(
     (position) => position.partialReason !== null && MISSING_HISTORY.has(position.partialReason)
@@ -94,7 +102,14 @@ function checkHistory(
 
 type RowQuality = Pick<
   DataQuality,
-  'excludedCurrencies' | 'ignoredActions' | 'unconvertedTaxRows' | 'excludedFeeRows' | 'capitalReturnRows' | 'taxExemptedRows'
+  | 'excludedCurrencies'
+  | 'ignoredActions'
+  | 'unconvertedTaxRows'
+  | 'excludedFeeRows'
+  | 'capitalReturnRows'
+  | 'taxExemptedRows'
+  | 'conversionRows'
+  | 'conversionFeesFromTotal'
 >
 
 function assessQuality(transactions: NormalizedTransaction[], baseCurrency: string): RowQuality {
@@ -104,11 +119,23 @@ function assessQuality(transactions: NormalizedTransaction[], baseCurrency: stri
   let excludedFeeRows = 0
   let capitalReturnRows = 0
   let taxExemptedRows = 0
+  let conversionRows = 0
+  let conversionFeesFromTotal = 0
 
   for (const transaction of transactions) {
     // A split row with a partner is used by the ledger; the others are counted there.
     if (transaction.kind === 'split-close' || transaction.kind === 'split-open') continue
-    if (transaction.kind === 'other' || NOT_YET_USED.has(transaction.kind)) {
+    // A conversion is used for its fee alone; one whose fee is not known is reported like an unknown row.
+    if (transaction.kind === 'conversion' && conversionFeeKnown(transaction)) {
+      conversionRows++
+      if (conversionFeeFromTotal(transaction)) conversionFeesFromTotal++
+      // Fees are counted from rows in the base currency, in the base currency.
+      const fees = feesOf(transaction)
+      if (fees.some((fee) => !transaction.inBaseCurrency || (fee.currency || baseCurrency) !== baseCurrency)) excludedFeeRows++
+      continue
+    }
+    if (transaction.kind === 'conversion') conversionRows++
+    if (transaction.kind === 'other' || transaction.kind === 'conversion' || NOT_YET_USED.has(transaction.kind)) {
       const action = transaction.Action || '(no action)'
       ignored.set(action, (ignored.get(action) ?? 0) + 1)
       continue
@@ -136,7 +163,9 @@ function assessQuality(transactions: NormalizedTransaction[], baseCurrency: stri
     unconvertedTaxRows,
     excludedFeeRows,
     capitalReturnRows,
-    taxExemptedRows
+    taxExemptedRows,
+    conversionRows,
+    conversionFeesFromTotal
   }
 }
 
