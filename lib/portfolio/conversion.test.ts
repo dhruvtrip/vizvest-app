@@ -96,7 +96,7 @@ describe('currency conversions in the portfolio', () => {
   it('says where the fee was read from', () => {
     const portfolio = load([rows[0], rows[1], buy('2024-01-08 10:00:00', ACME, 10, 50)], CONVERSION_HEADER)
     expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
-      `The fee on 1 currency conversion is read from the row's Total and shown as "${CONVERSION_FEE_NAME}". ` +
+      `The fee on 1 currency conversion is read from the row's Total, under "${CONVERSION_FEE_NAME}" (a fee in another currency is left out of the fee total). ` +
         'Trading 212 does not document these rows, so each Total was checked to be in the currency converted to ' +
         'and no more than 1% of the amount received.'
     ])
