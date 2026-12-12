@@ -272,3 +272,80 @@ describe('mergeAndDedupe', () => {
     expect(result.uniqueBaseCurrencies).toEqual(['USD'])
   })
 })
+
+describe('mergeAndDedupe: copies that disagree', () => {
+  const parse = (rows: Row[]) => parseTrading212Csv(csv(rows)).transactions
+  const fee = (amount: number) => ({ extra: { 'Finra fee': amount, 'Currency (Finra fee)': 'EUR' } })
+
+  it('keeps the first copy and reports what the other one changes', () => {
+    const kept = { ...buy('2024-01-03 10:00:00', ACME, 10, 10, fee(0.02)), ID: 'B1' }
+    const restated = { ...buy('2024-01-03 10:00:00', ACME, 10, 10, fee(0.01)), ID: 'B1' }
+    const result = mergeAndDedupe([
+      { fileName: 'old.csv', data: parse([kept]) },
+      { fileName: 'new.csv', data: parse([restated]) }
+    ])
+    expect(result.merged).toHaveLength(1)
+    expect(result.merged[0].Total).toBe(100.02)
+    expect(result.duplicatesRemoved).toBe(1)
+    expect(result.conflictingDuplicates).toEqual([{ id: 'B1', fileNames: ['old.csv', 'new.csv'], fields: ['total', 'fees'] }])
+  })
+
+  it.each([
+    ['action', { Action: 'Limit buy' }, ['action']],
+    ['time', { Time: '2024-01-03 10:00:01' }, ['time']],
+    ['shares', { 'No. of shares': 11 }, ['shares']],
+    ['price', { 'Price / share': 10.5 }, ['price']],
+    ['result', { Result: 1, 'Currency (Result)': 'EUR' }, ['result', 'currency']],
+    ['currency', { 'Currency (Total)': 'GBP' }, ['currency']],
+    ['withholding tax', { 'Withholding tax': 0.5, 'Currency (Withholding tax)': 'EUR' }, ['currency', 'withholding tax']]
+  ])('notices a different %s', (_field, change, fields) => {
+    const result = mergeAndDedupe([
+      { fileName: 'a.csv', data: [makeTx({ ID: 'X' })] },
+      { fileName: 'b.csv', data: [makeTx({ ID: 'X', ...change })] }
+    ])
+    expect(result.conflictingDuplicates.map((conflict) => conflict.fields)).toEqual([fields])
+  })
+
+  it('reports nothing for copies that agree, however the export writes them', () => {
+    const result = mergeAndDedupe([
+      { fileName: 'a.csv', data: [makeTx({ ID: 'X', Time: '2024-01-15 10:00:00' })] },
+      { fileName: 'b.csv', data: [makeTx({ ID: 'X', Time: '2024-01-15T10:00:00+00:00', Action: 'market buy' })] }
+    ])
+    expect(result.conflictingDuplicates).toEqual([])
+  })
+
+  it('compares a dividend by how it counts, not by its label', () => {
+    const relabelled = mergeAndDedupe([
+      { fileName: 'a.csv', data: parse([{ ...dividend('2024-03-01 09:00:00', ACME, 4, { action: 'Dividend (Ordinary)' }), ID: 'V' }]) },
+      { fileName: 'b.csv', data: parse([{ ...dividend('2024-03-01 09:00:00', ACME, 4, { action: 'Dividend (Dividend)' }), ID: 'V' }]) }
+    ])
+    expect(relabelled.conflictingDuplicates).toEqual([])
+    const capital = mergeAndDedupe([
+      { fileName: 'a.csv', data: parse([{ ...dividend('2024-03-01 09:00:00', ACME, 4), ID: 'V' }]) },
+      { fileName: 'b.csv', data: parse([{ ...dividend('2024-03-01 09:00:00', ACME, 4, { action: 'Dividend (Return of capital)' }), ID: 'V' }]) }
+    ])
+    expect(capital.conflictingDuplicates).toEqual([{ id: 'V', fileNames: ['a.csv', 'b.csv'], fields: ['action'] }])
+  })
+
+  it('never compares the two halves of a stock split that share an ID', () => {
+    const halves = [
+      { ...splitRow('Stock split close', '2024-06-10 07:00:00', ACME, 2), ID: 'S' },
+      { ...splitRow('Stock split open', '2024-06-10 07:00:01', ACME, 20), ID: 'S' }
+    ]
+    const result = mergeAndDedupe([
+      { fileName: 'a.csv', data: parse(halves) },
+      { fileName: 'b.csv', data: parse(halves) }
+    ])
+    expect(result.merged).toHaveLength(2)
+    expect(result.conflictingDuplicates).toEqual([])
+  })
+
+  it('names every file holding a copy, the kept one first', () => {
+    const result = mergeAndDedupe([
+      { fileName: 'a.csv', data: [makeTx({ ID: 'X' })] },
+      { fileName: 'b.csv', data: [makeTx({ ID: 'X' })] },
+      { fileName: 'c.csv', data: [makeTx({ ID: 'X', Total: 1501 })] }
+    ])
+    expect(result.conflictingDuplicates).toEqual([{ id: 'X', fileNames: ['a.csv', 'b.csv', 'c.csv'], fields: ['total'] }])
+  })
+})

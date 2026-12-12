@@ -74,11 +74,14 @@ export function compareWithReference(files: string[]): Comparison[] {
     if (result.errors.length > 0) throw new Error(`parsing ${path.basename(file)}: ${result.errors.join('; ')}`)
     return { fileName: path.basename(file), data: result.transactions }
   })
-  const rows = parsed.length > 1 ? mergeAndDedupe(parsed).merged : parsed[0].data
+  const merge = parsed.length > 1 ? mergeAndDedupe(parsed) : null
+  const rows = merge ? merge.merged : parsed[0].data
+  // Copies of a row that disagree, as the merge reports them: the reference adds the same field.
+  const mergeSummary = { conflictingDuplicates: merge?.conflictingDuplicates ?? [] }
 
   const compare = (label: string, decisions?: SplitDecisions): Comparison => {
     // JSON round trip, so both sides are plain data (undefined dropped, as in the reference's output).
-    const engine = JSON.parse(JSON.stringify(summarize(rows, undefined, decisions)))
+    const engine = JSON.parse(JSON.stringify({ ...summarize(rows, undefined, decisions), merge: mergeSummary }))
     const options = decisions ? ['--decisions', JSON.stringify(decisions)] : []
     const reference = JSON.parse(
       execFileSync('python3', ['-I', '-B', REFERENCE, ...options, ...files], {

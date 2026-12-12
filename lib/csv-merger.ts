@@ -1,5 +1,5 @@
 import type { Trading212Transaction } from '@/types/trading212'
-import { classifyAction } from '@/lib/transaction-utils'
+import { classifyAction, isCapitalReturn, isDividendAdjustment } from '@/lib/transaction-utils'
 import { detectBaseCurrency } from '@/lib/portfolio/normalize'
 import { parseTimestamp } from '@/lib/portfolio/time'
 
@@ -14,9 +14,23 @@ export interface PerFileBaseCurrency {
   rowCount: number
 }
 
+/**
+ * A transaction that two files hold under the same `ID` with different
+ * details. The copy in the first file is the one kept.
+ */
+export interface ConflictingDuplicate {
+  id: string
+  /** Every file holding a copy, in upload order. The first one's copy is kept. */
+  fileNames: string[]
+  /** What differs from the copy kept, in `COMPARED_FIELDS` order: `total`, `fees`, … */
+  fields: string[]
+}
+
 export interface MergeResult {
   merged: Trading212Transaction[]
   duplicatesRemoved: number
+  /** Rows kept once although their copies differ. Oldest-uploaded copy kept. */
+  conflictingDuplicates: ConflictingDuplicate[]
   perFileBaseCurrencies: PerFileBaseCurrency[]
   uniqueBaseCurrencies: string[]
   fileCount: number
@@ -54,6 +68,51 @@ export function dedupeKey(transaction: Trading212Transaction): string {
   return `composite:${parts.join('|')}`
 }
 
+const upper = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : '')
+
+/**
+ * What a row's action means for the figures. Dividend labels differ between
+ * exports of the same payment (`Dividend (Ordinary)`, `Dividend (Dividend)`),
+ * so for dividends only what changes how the row is counted is compared.
+ */
+function actionMeaning(transaction: Trading212Transaction): string {
+  const action = typeof transaction.Action === 'string' ? transaction.Action.trim().toLowerCase().replace(/\s+/g, ' ') : ''
+  if (classifyAction(action) !== 'dividend') return action
+  if (isCapitalReturn(action)) return 'dividend:capital'
+  return isDividendAdjustment(action) ? 'dividend:adjustment' : 'dividend:income'
+}
+
+/** The fields compared between two copies of a row, each with how to read it. */
+const COMPARED_FIELDS: [field: string, read: (transaction: Trading212Transaction) => unknown][] = [
+  ['action', actionMeaning],
+  ['time', (transaction) => parseTimestamp(transaction.Time)?.iso ?? transaction.Time ?? ''],
+  ['shares', (transaction) => transaction['No. of shares']],
+  ['price', (transaction) => transaction['Price / share']],
+  ['result', (transaction) => transaction.Result],
+  ['total', (transaction) => transaction.Total],
+  [
+    'currency',
+    (transaction) =>
+      ['Currency (Price / share)', 'Currency (Result)', 'Currency (Total)', 'Currency (Withholding tax)']
+        .map((column) => upper(transaction[column as keyof Trading212Transaction]))
+        .join('|')
+  ],
+  [
+    'fees',
+    (transaction) =>
+      (transaction.fees ?? [])
+        .map((fee) => `${fee.name}|${fee.amount}|${upper(fee.currency)}`)
+        .sort()
+        .join(';')
+  ],
+  ['withholding tax', (transaction) => transaction['Withholding tax']]
+]
+
+/** Fields in which two copies of a row differ, in `COMPARED_FIELDS` order. */
+export function differingFields(kept: Trading212Transaction, other: Trading212Transaction): string[] {
+  return COMPARED_FIELDS.filter(([, read]) => read(kept) !== read(other)).map(([field]) => field)
+}
+
 /**
  * Merges several Trading 212 exports into one list without double counting.
  *
@@ -64,11 +123,15 @@ export function dedupeKey(transaction: Trading212Transaction): string {
  *   the merged list keeps as many as the file that has the most.
  *
  * Also reports each file's base currency, so the caller can ask the user
- * which one to keep when they disagree.
+ * which one to keep when they disagree, and every row with an `ID` whose
+ * copies differ (`conflictingDuplicates`): Trading 212 sometimes restates a
+ * transaction, and the first copy is kept whichever is right. The two halves
+ * of a stock split may share an `ID`; they are never compared with each other.
  */
 export function mergeAndDedupe(files: ParsedFile[]): MergeResult {
   const merged: Trading212Transaction[] = []
-  const seenIds = new Set<string>()
+  /** ID key → the copy kept, and the conflict found so far. */
+  const seenIds = new Map<string, { kept: Trading212Transaction; conflict: ConflictingDuplicate }>()
   /** ID-less key → how many of it the merged list already holds. */
   const kept = new Map<string, number>()
   const perFileBaseCurrencies: PerFileBaseCurrency[] = []
@@ -86,9 +149,17 @@ export function mergeAndDedupe(files: ParsedFile[]): MergeResult {
     for (const transaction of file.data) {
       const key = dedupeKey(transaction)
       if (key.startsWith('id:')) {
-        if (seenIds.has(key)) continue
-        seenIds.add(key)
-        merged.push(transaction)
+        const seen = seenIds.get(key)
+        if (!seen) {
+          const conflict = { id: transaction.ID?.trim() ?? '', fileNames: [file.fileName], fields: [] }
+          seenIds.set(key, { kept: transaction, conflict })
+          merged.push(transaction)
+          continue
+        }
+        const { conflict } = seen
+        if (!conflict.fileNames.includes(file.fileName)) conflict.fileNames.push(file.fileName)
+        const differing = new Set([...conflict.fields, ...differingFields(seen.kept, transaction)])
+        conflict.fields = COMPARED_FIELDS.map(([field]) => field).filter((field) => differing.has(field))
         continue
       }
       const occurrence = (inThisFile.get(key) ?? 0) + 1
@@ -103,6 +174,7 @@ export function mergeAndDedupe(files: ParsedFile[]): MergeResult {
   return {
     merged,
     duplicatesRemoved: totalRowsBeforeDedupe - merged.length,
+    conflictingDuplicates: [...seenIds.values()].flatMap(({ conflict }) => (conflict.fields.length > 0 ? [conflict] : [])),
     perFileBaseCurrencies,
     uniqueBaseCurrencies: [...new Set(perFileBaseCurrencies.map((file) => file.baseCurrency))],
     fileCount: files.length,

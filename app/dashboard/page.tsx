@@ -24,7 +24,7 @@ import { DotLoader, ShimmerText } from '@/components/motion'
 import { CircleAlert, CircleCheck, GitMerge, Info, TriangleAlert, X } from '@/components/icons'
 import { cn } from '@/lib/utils'
 import { useDashboardStore } from '@/stores/useDashboardStore'
-import { getDataNotes, getPartialDataExplanation } from '@/lib/data-notes'
+import { describeConflictingDuplicates, getDataNotes, getPartialDataExplanation } from '@/lib/data-notes'
 import { EmailSignupDialog } from '@/components/features/email-signup-dialog'
 import { SplitReviewToast } from '@/components/features/split-review-toast'
 import { SplitReviewDialog } from '@/components/features/split-review-dialog'
@@ -236,15 +236,20 @@ export default function DashboardPage () {
                 aria-atomic="true"
               >
                 <NoticeBody
-                  tone="neutral"
-                  icon={GitMerge}
+                  tone={mergeBanner.conflictingDuplicates.length > 0 ? 'warning' : 'neutral'}
+                  icon={mergeBanner.conflictingDuplicates.length > 0 ? TriangleAlert : GitMerge}
                   lead={`Merged ${mergeBanner.fileCount} ${mergeBanner.fileCount === 1 ? 'file' : 'files'}.`}
                   detail={
-                    <span className="figure">
-                      {mergeBanner.duplicatesRemoved > 0
-                        ? `Removed ${mergeBanner.duplicatesRemoved} duplicate ${mergeBanner.duplicatesRemoved === 1 ? 'transaction' : 'transactions'} · ${mergeBanner.totalRows} unique rows`
-                        : `${mergeBanner.totalRows} unique rows · no duplicates found`}
-                    </span>
+                    <>
+                      <span className="figure">
+                        {mergeBanner.duplicatesRemoved > 0
+                          ? `Removed ${mergeBanner.duplicatesRemoved} duplicate ${mergeBanner.duplicatesRemoved === 1 ? 'transaction' : 'transactions'} · ${mergeBanner.totalRows} unique rows`
+                          : `${mergeBanner.totalRows} unique rows · no duplicates found`}
+                      </span>
+                      {mergeBanner.conflictingDuplicates.length > 0 && (
+                        <> {describeConflictingDuplicates(mergeBanner.conflictingDuplicates)}</>
+                      )}
+                    </>
                   }
                   onDismiss={dismissMergeBanner}
                   dismissLabel="Dismiss merge summary"

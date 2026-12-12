@@ -14,6 +14,10 @@ Usage:  python3 scripts/verify/reference.py [--decisions JSON] export.csv [more.
 
 Rules
 -----
+* Several files: a row with an ID is kept once, its first copy. Copies that differ
+  in action (for a dividend: income, capital or adjustment), time, shares, price,
+  Result, Total, currencies, fees or withholding tax are reported under
+  merge.conflictingDuplicates. The two halves of a split are never compared.
 * Base currency: the most common "Currency (Total)". Rows in another currency
   count for nothing in money terms.
 * Buy volume = sum of Total on buys; sell volume = sum of Total on sells.
@@ -291,22 +295,44 @@ def read_file(path):
     return rows
 
 
-def merge(files):
+COMPARED = ['action', 'time', 'shares', 'price', 'result', 'total', 'currency', 'fees', 'withholding tax']
+
+
+def compared(row):
+    """What two copies of a row must agree on. A dividend's label differs between exports of the
+    same payment, so for a dividend only what decides how it counts: income, capital, adjustment."""
+    action = re.sub(r'\s+', ' ', row.action.lower())
+    if kind_of(action) == 'dividend':
+        action = 'dividend:' + ('capital' if is_capital_return(action) else
+                                'adjustment' if is_dividend_adjustment(action) else 'income')
+    return dict(zip(COMPARED, [
+        action, row.time_text, row.shares, row.price, row.result, row.total or F(0),
+        (row.price_currency, row.result_currency, row.currency, row.tax_currency),
+        sorted(row.fees), row.tax]))
+
+
+def merge(files, names):
     """Rows with the same ID are one row. Rows without an ID are duplicates only across files.
 
     The two rows of a stock split may share an ID, so they are told apart by what they are.
     The same dividend is labelled differently from one export to the next, so a dividend
     without an ID is recognised by being a dividend, not by its label.
+    The first copy of a row with an ID is kept; copies that differ from it are reported.
     """
-    kept, seen_ids, known = [], set(), Counter()
-    for rows in files:
+    kept, seen_ids, known = [], {}, Counter()
+    for rows, name in zip(files, names):
         in_file = Counter()
         for row in rows:
             if row.id:
                 identity = (row.id, row.kind if row.kind in SPLIT_KINDS else None)
                 if identity in seen_ids:
+                    first, conflict = seen_ids[identity]
+                    if name not in conflict['fileNames']:
+                        conflict['fileNames'].append(name)
+                    mine, theirs = compared(first), compared(row)
+                    conflict['fields'] |= {f for f in COMPARED if mine[f] != theirs[f]}
                     continue
-                seen_ids.add(identity)
+                seen_ids[identity] = (row, dict(id=row.id, fileNames=[name], fields=set()))
                 kept.append(row)
                 continue
             label = 'dividend' if row.kind == 'dividend' else row.action
@@ -317,7 +343,9 @@ def merge(files):
                 kept.append(row)
         for key, count in in_file.items():
             known[key] = max(known[key], count)
-    return kept
+    conflicts = [dict(id=c['id'], fileNames=c['fileNames'], fields=[f for f in COMPARED if f in c['fields']])
+                 for _, c in seen_ids.values() if c['fields']]
+    return kept, conflicts
 
 
 # ---- stock splits: the table and the export's own rows -----------------------
@@ -1459,8 +1487,10 @@ def main(argv):
         sys.stderr.write(__doc__)
         return 2
     files = [read_file(path) for path in paths]
-    rows = merge(files) if len(files) > 1 else files[0]
-    json.dump(plain(calculate(rows, forced, decisions)), sys.stdout)
+    rows, conflicts = merge(files, [os.path.basename(p) for p in paths]) if len(files) > 1 else (files[0], [])
+    result = calculate(rows, forced, decisions)
+    result['merge'] = dict(conflictingDuplicates=conflicts)
+    json.dump(plain(result), sys.stdout)
     return 0
 
 

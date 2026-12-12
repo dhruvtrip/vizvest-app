@@ -1,4 +1,4 @@
-import { ACME, CONVERSION_HEADER, GLOBEX, buy, conversion, deposit, dividend, sell } from '@/lib/portfolio/__fixtures__/csv'
+import { ACME, CONVERSION_HEADER, GLOBEX, buy, conversion, deposit, dividend, sell, splitRows } from '@/lib/portfolio/__fixtures__/csv'
 import type { Scenario } from './base'
 
 /** Income and cash: capital returned as dividends, dividend reversals, currency conversions, exports missing a data category. */
@@ -97,5 +97,36 @@ export const INCOME_AND_CASH_SCENARIOS: Scenario[] = [
         buy('2023-01-08 10:00:00', GLOBEX, 30, 50)
       ]
     }]
+  },
+  {
+    name: 'overlapping exports that disagree on a row',
+    files: [
+      {
+        rows: [
+          deposit('2024-11-01 09:00:00', 5000, { ID: 'D1' }),
+          { ...buy('2024-11-02 10:00:00', ACME, 4, 200, { extra: { 'Finra fee': 0.02, 'Currency (Finra fee)': 'EUR' } }), ID: 'B1' },
+          { ...dividend('2024-11-20 08:00:00', ACME, 4, { shares: 4, action: 'Dividend (Ordinary)' }), ID: 'V1' },
+          { ...dividend('2024-11-25 08:00:00', ACME, 2, { shares: 4 }), ID: 'V2' },
+          // Both halves of the split under one ID: never compared with each other.
+          ...splitRows('2024-12-02 06:00:00', ACME, 4, 40).map((row) => ({ ...row, ID: 'S1' }))
+        ]
+      },
+      {
+        rows: [
+          deposit('2024-11-01 09:00:00', 5000, { ID: 'D1' }),
+          // Restated: the fee was corrected, so Total changed with it.
+          { ...buy('2024-11-02 10:00:00', ACME, 4, 200, { extra: { 'Finra fee': 0.01, 'Currency (Finra fee)': 'EUR' } }), ID: 'B1' },
+          // Relabelled, but still income: no conflict.
+          { ...dividend('2024-11-20 08:00:00', ACME, 4, { shares: 4, action: 'Dividend (Dividend)' }), ID: 'V1' },
+          // Relabelled as capital paid back: counted differently.
+          { ...dividend('2024-11-25 08:00:00', ACME, 2, { shares: 4, action: 'Dividend (Return of capital)' }), ID: 'V2' },
+          ...splitRows('2024-12-02 06:00:00', ACME, 4, 40).map((row) => ({ ...row, ID: 'S1' })),
+          sell('2024-12-10 10:00:00', ACME, 10, 25, 50)
+        ]
+      },
+      {
+        rows: [{ ...buy('2024-11-02 10:00:00', ACME, 4, 200, { extra: { 'Finra fee': 0.02, 'Currency (Finra fee)': 'EUR' } }), ID: 'B1' }]
+      }
+    ]
   }
 ]

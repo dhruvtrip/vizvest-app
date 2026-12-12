@@ -16,6 +16,7 @@ import {
 import type { StockSplit, SuspectedSplit } from '@/lib/portfolio'
 import {
   describeCapitalReturned,
+  describeConflictingDuplicates,
   describeRatio,
   describeSplit,
   describeSplitSource,
@@ -637,5 +638,28 @@ describe('notes on dividend income', () => {
       '1 dividend is labelled Tax exempted and counted as income. Trading 212 uses that label both for ordinary dividends ' +
         'and for repayments of share premium, which pay back capital; the export does not say which.'
     ])
+  })
+})
+
+describe('describeConflictingDuplicates', () => {
+  it('says nothing without conflicts', () => {
+    expect(describeConflictingDuplicates([])).toBe('')
+  })
+
+  it('names the copy kept, why copies can differ, and what to do', () => {
+    expect(describeConflictingDuplicates([{ id: 'B1', fileNames: ['2023.csv', '2024.csv'], fields: ['total', 'fees'] }])).toBe(
+      '1 transaction is in more than one file with different details (ID B1: total, fees). ' +
+        'The copy from the file uploaded first is kept (2023.csv). ' +
+        'Trading 212 sometimes restates a transaction after the fact, for example to correct a fee, so the other copy may be the right one. ' +
+        'To be sure, export the period the files share again and upload it in place of the older files.'
+    )
+  })
+
+  it('lists the first few', () => {
+    const conflicts = ['A', 'B', 'C', 'D', 'E'].map((id) => ({ id, fileNames: ['a.csv', 'b.csv'], fields: ['total'] }))
+    expect(describeConflictingDuplicates(conflicts)).toContain(
+      '5 transactions are in more than one file with different details (ID A: total; ID B: total; ID C: total, and 2 more). ' +
+        'The copy from the file uploaded first is kept (a.csv).'
+    )
   })
 })

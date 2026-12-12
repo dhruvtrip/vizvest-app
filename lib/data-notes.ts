@@ -9,6 +9,7 @@ import {
   type StockSplit,
   type SuspectedSplit
 } from '@/lib/portfolio'
+import type { ConflictingDuplicate } from '@/lib/csv-merger'
 import { formatCount, formatCurrency, formatDay, formatShares } from '@/lib/format'
 
 /**
@@ -231,6 +232,25 @@ export function getDataNotes(quality: DataQuality, baseCurrency: string): string
   }
 
   return notes
+}
+
+const CONFLICTS_LISTED = 3
+
+/**
+ * What to tell the user when files share a transaction but disagree on it:
+ * which copy was kept, why that can happen and what to do. Empty without any.
+ */
+export function describeConflictingDuplicates(conflicts: ConflictingDuplicate[]): string {
+  if (conflicts.length === 0) return ''
+  const listed = conflicts.slice(0, CONFLICTS_LISTED).map((conflict) => `ID ${conflict.id}: ${conflict.fields.join(', ')}`)
+  const more = conflicts.length > CONFLICTS_LISTED ? `, and ${formatCount(conflicts.length - CONFLICTS_LISTED)} more` : ''
+  const keptFrom = [...new Set(conflicts.map((conflict) => conflict.fileNames[0]))].join(', ')
+  return (
+    `${plural(conflicts.length, 'transaction is', 'transactions are')} in more than one file with different details ` +
+    `(${listed.join('; ')}${more}). The copy from the file uploaded first is kept (${keptFrom}). ` +
+    'Trading 212 sometimes restates a transaction after the fact, for example to correct a fee, so the other copy may be the right one. ' +
+    'To be sure, export the period the files share again and upload it in place of the older files.'
+  )
 }
 
 /** `€24.00 of capital paid back as dividends …`: why an amount is not in the dividend figures. Empty when it is zero. */
