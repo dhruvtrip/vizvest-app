@@ -22,7 +22,8 @@ How the site is set up for search engines and AI assistants, and the rules for w
 | Social share images | `app/opengraph-image.tsx`, `app/articles/[slug]/opengraph-image.tsx` |
 | Structured data | Organization + WebSite (layout), WebApplication + FAQPage (home), BlogPosting + BreadcrumbList + FAQPage (articles), CollectionPage (articles index), AboutPage + Person (about) |
 | Scheduled articles | `lib/articles.ts` `isLive()`: an article with a future `date` goes live on that day (pages revalidate hourly) |
-| Internal links | "Guides" section on the home page (six newest), "Guides" column in the footer, "Keep reading" on every article |
+| Internal links | "Guides" on the home page (export guide and portfolio tracker pinned, then the four newest: `getHomeGuides()` in `lib/articles.ts`), "Guides" column in the footer, "Keep reading" and "On this page" on every article |
+| Entity links | `sameAs` on the Organization in `app/layout.tsx`. Add every new public Vizvest profile there |
 | E-E-A-T and legal | `/about` (who makes Vizvest, editorial standards, independence from Trading 212), `/terms` (no advice, errors possible, no warranty, limitation of liability), footer disclaimer |
 
 When a static page's content changes, update its date constant in `app/sitemap.ts`. A `lastmod` that moves on every deploy teaches Google to ignore it.
@@ -34,7 +35,8 @@ When a static page's content changes, update its date constant in `app/sitemap.t
 - Check Trading 212 facts against helpcentre.trading212.com and link the source. Never invent statistics or quotes; label worked examples as examples.
 - Answer the title's question in the first paragraph (AI assistants quote it), use question-style H2s, and add 4 to 6 FAQs in the frontmatter.
 - British English, no em or en dashes as punctuation, plain Markdown (GFM tables are fine).
-- Only link to articles dated on or before your own, or the link 404s until the target goes live.
+- Only link to articles that are already live (dated today or earlier), or the link 404s until the target goes live. Linking from an older guide to a newer, live one is fine and encouraged.
+- Only move `lastModified` for a real content change. Adding a link is not one: a fresh "Updated" date with nothing new in it is a false freshness signal.
 
 ## Publishing schedule
 
@@ -55,3 +57,40 @@ To schedule an article, give it a future `date`. It stays hidden (404, not in si
 - **Impressions on `vizvest.cc/...` URLs** move to the `www` versions as Google recrawls. No action needed.
 - **Favicon.** `app/favicon.ico` (16, 32, 48), `app/icon.png` (480, a multiple of 48 as Google asks) and `app/apple-icon.png` (180). Regenerate all three from the same square source if the mark changes.
 - **Titles and descriptions.** Keep titles to 60 characters and descriptions to 155, or Google cuts them. Lead with the phrase people search (Performance → Queries), not with the brand.
+- **Sitemap still "Couldn't fetch" (12 Dec 2026).** The Domain property shows the www sitemap submitted 28 Nov, never read, 0 pages. The file is valid XML, returns 200 as `application/xml` and is served normally to a Googlebot user agent, so the fault is not in the site. Steps: URL inspection, paste `https://www.vizvest.cc/sitemap.xml`, Test live URL. If the live test passes, remove the entry and submit `https://www.vizvest.cc/sitemap.xml?v=2`. Google also finds the sitemap through the `Sitemap:` line in robots.txt, so check Indexing, Pages for indexed URLs rather than waiting on this status.
+- **AI Overview impressions.** Filter the Generative AI report to the `www` URL, not the old apex URL, which stopped receiving impressions when the move to `www` completed.
+
+## AI search (GEO)
+
+Google says optimising for its AI features is ordinary SEO: crawlable server HTML, clear answers, accurate facts. Other assistants use their own crawlers. Audit method taken from the claude-seo `seo-geo` skill (github.com/AgriciDaniel/claude-seo; it has no separate AEO skill).
+
+| Claim | Crawler that decides it | Allowed in robots.txt |
+|---|---|---|
+| Eligible for Google Search and AI Overviews | `Googlebot` | Yes |
+| Citable in ChatGPT search | `OAI-SearchBot` | Yes |
+| Citable in Claude's search | `Claude-SearchBot` | Yes |
+| Citable in Perplexity | `PerplexityBot` | Yes |
+| Model training (not search) | `GPTBot`, `ClaudeBot`, `Google-Extended`, `CCBot`, `Applebot-Extended` | Yes, by choice |
+
+- **Server HTML.** Article text is in the HTML without JavaScript. The opening answer starts about 110 KB into a 500 KB page, after the inlined stylesheet. That is well inside what crawlers read, so `inlineCss` stays.
+- **llms.txt** carries no weight with Google and no AI provider has confirmed using it. Keep it accurate; do not treat it as a lever.
+- **FAQPage schema.** Google stopped showing FAQ rich results in May 2026. The existing markup is harmless; do not add more for that reason.
+- **Never** add hidden text or instructions aimed at AI systems in pages, JSON-LD or llms.txt.
+
+### Grounding check
+
+Run the same six searches every 30 days and log whether Vizvest is named or vizvest.cc is cited. A handful of searches is a snapshot, not a ranking: results vary by model, place and session.
+
+| Query | Type | 12 Dec 2026 |
+|---|---|---|
+| Vizvest Trading 212 | Brand | Not found |
+| vizvest.cc review | Brand | Not found |
+| trading 212 charges commission fx fee | Category | Not cited (Trading 212 help centre, Wise, forums) |
+| trading 212 csv export | Category | Not cited (help centre, community, Sharesight, Snowball) |
+| best free trading 212 portfolio tracker | Use case | Not cited (Sharesight, Tracker 212 on Product Hunt, community threads) |
+| how to track trading 212 dividends by month | Use case | Not cited (community threads, GitHub tools, Digrin) |
+
+Next check: 11 Jan 2027. The search tool used is US-only, so UK results may differ.
+
+These searches don't know the brand at all. What changes that is off-site: answering questions in the Trading 212 community and on Reddit where Vizvest genuinely helps, a Product Hunt listing (a competitor has one), and listings on comparison sites. Add each profile to `sameAs`.
+

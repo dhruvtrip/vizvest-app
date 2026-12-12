@@ -22,7 +22,7 @@ const columns = [
       { label: 'Export your CSV', href: '/articles/how-to-export-trading-212-data' },
       { label: 'Dividend tracker', href: '/articles/trading-212-dividend-tracker' },
       { label: 'Portfolio trackers', href: '/articles/trading-212-portfolio-tracker' },
-      { label: 'Fees explained', href: '/articles/trading-212-fees-explained' },
+      { label: 'Fees and charges', href: '/articles/trading-212-fees-explained' },
     ],
   },
   {
