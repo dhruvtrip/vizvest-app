@@ -16,7 +16,7 @@ export const FAQS = [
     id: 'currencies',
     question: 'What if my exports use different base currencies?',
     answer:
-      'If your files cover more than one base currency, Vizvest asks which one to convert everything to before it shows the dashboard.',
+      'If your files use more than one account currency, Vizvest asks which one to show. Rows in the other currencies are left out and listed, because the exports hold no rate to convert them exactly.',
   },
   {
     id: 'privacy',

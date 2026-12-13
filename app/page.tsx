@@ -15,7 +15,7 @@ import {
 } from '@/components/landing'
 import type { Metadata } from 'next'
 import { FAQS } from '@/components/landing/faq-data'
-import { getArticles } from '@/lib/articles'
+import { getHomeGuides } from '@/lib/articles'
 import { pageMetadata } from '@/lib/metadata'
 import { ORGANIZATION_ID, SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, absoluteUrl } from '@/lib/site'
 
@@ -71,7 +71,8 @@ const faqJsonLd = {
 }
 
 export default function HomePage() {
-  const latestArticles = getArticles().slice(0, 3)
+  // Six guides: the two most searched pinned first, then the newest.
+  const latestArticles = getHomeGuides()
 
   return (
     <>

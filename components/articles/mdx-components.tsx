@@ -1,6 +1,8 @@
 import type { MDXComponents } from 'mdx/types'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { headingId, nodeText } from '@/lib/heading-id'
+import { isPendingArticleLink } from '@/lib/article-links'
 
 /**
  * Reading type shared by articles and the privacy policy: 17/28 regular body
@@ -18,11 +20,33 @@ export const prose = {
   strong: 'font-medium text-foreground',
 }
 
-export function getMDXComponents(): MDXComponents {
+interface FigureProps {
+  src: string
+  alt: string
+  caption: string
+  width: string
+  height: string
+}
+
+interface MDXOptions {
+  /** Slugs of live articles. A link to any other article renders as text until it goes live. */
+  liveSlugs?: ReadonlySet<string>
+}
+
+export function getMDXComponents({ liveSlugs }: MDXOptions = {}): MDXComponents {
   return {
     // The page title is the only h1, so a stray h1 in an article body becomes an h2.
-    h1: ({ children }) => <h2 className={prose.h2}>{children}</h2>,
-    h2: ({ children }) => <h2 className={prose.h2}>{children}</h2>,
+    // Sections get ids so the table of contents (getHeadings) can link to them.
+    h1: ({ children }) => (
+      <h2 id={headingId(nodeText(children))} className={prose.h2}>
+        {children}
+      </h2>
+    ),
+    h2: ({ children }) => (
+      <h2 id={headingId(nodeText(children))} className={prose.h2}>
+        {children}
+      </h2>
+    ),
     h3: ({ children }) => <h3 className={prose.h3}>{children}</h3>,
     h4: ({ children }) => <h4 className={prose.h4}>{children}</h4>,
     p: ({ children }) => <p className={prose.p}>{children}</p>,
@@ -35,6 +59,8 @@ export function getMDXComponents(): MDXComponents {
           </a>
         )
       }
+      // A scheduled article 404s until its date: show the words, not a dead link.
+      if (isPendingArticleLink(href, liveSlugs)) return <>{children}</>
       return (
         <Link href={href ?? '#'} className={prose.link}>
           {children}
@@ -73,6 +99,24 @@ export function getMDXComponents(): MDXComponents {
       />
     ),
     hr: () => <hr className="my-12 border-0 border-t border-border" />,
+    // <Figure> in MDX: an image with its real size (no layout shift) and a caption.
+    // Screenshots of the dashboard use made-up data and say so in the caption.
+    // Sizes are written as strings (width="2000"): next-mdx-remote strips {expressions}.
+    Figure: ({ src, alt, caption, width, height }: FigureProps) => (
+      <figure className="my-8">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt={alt}
+          width={width}
+          height={height}
+          loading="lazy"
+          decoding="async"
+          className="image-outline block h-auto w-full rounded-2xl"
+        />
+        <figcaption className="mt-3 text-sm font-normal leading-6 text-muted-foreground">{caption}</figcaption>
+      </figure>
+    ),
     strong: ({ children }) => <strong className={prose.strong}>{children}</strong>,
     em: ({ children }) => <em className="italic">{children}</em>,
     table: ({ children }) => (

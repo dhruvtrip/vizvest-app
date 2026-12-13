@@ -14,7 +14,6 @@ const NAMED_CRAWLERS = [
   'ClaudeBot',
   'Claude-SearchBot',
   'Claude-User',
-  'anthropic-ai',
   'PerplexityBot',
   'Perplexity-User',
   'Google-Extended',
@@ -35,7 +34,6 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: '*', allow: '/', disallow: DISALLOW },
       { userAgent: NAMED_CRAWLERS, allow: '/', disallow: DISALLOW },
     ],
-    sitemap: absoluteUrl('/sitemap.xml'),
-    host: absoluteUrl('/'),
+    sitemap: [absoluteUrl('/sitemap.xml'), absoluteUrl('/sitemap.txt')],
   }
 }

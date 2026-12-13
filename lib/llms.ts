@@ -1,6 +1,7 @@
 import { FAQS } from '@/components/landing/faq-data'
 import type { ArticleMeta } from '@/types/article'
 import { absoluteUrl } from '@/lib/site'
+import { isPendingArticleLink } from '@/lib/article-links'
 
 /**
  * Text for /llms.txt and /llms-full.txt (https://llmstxt.org). AI assistants
@@ -23,7 +24,8 @@ export function llmsIntro(): string[] {
     '- A per-stock page with the full buy, sell and dividend history of any holding.',
     '- Trading activity: a day-by-day heatmap, streaks, busiest month and win rate.',
     '- Multiple exports at once. Trading 212 caps each export at 12 months, so Vizvest merges files and removes overlapping transactions.',
-    '- Currency normalisation to one base currency using the FX rate in each CSV row, including pence-priced UK shares.',
+    '- Totals in your account currency, exactly as Trading 212 converted each row (the CSV records the rate), with share prices shown in their own currency, pence-priced UK shares included.',
+    '- If files use more than one account currency, you choose which one to show; rows in the others are left out and listed, never converted, because the exports hold no rate between account currencies.',
     '- A warning when an export looks partial (sells with no matching buys).',
     '',
     '## What Vizvest does not do',
@@ -45,6 +47,8 @@ export function llmsIntro(): string[] {
     `- [About](${absoluteUrl('/about')}): who makes Vizvest and how the guides are written.`,
     `- [Privacy policy](${absoluteUrl('/privacy')}): how data is handled.`,
     `- [Terms of use](${absoluteUrl('/terms')}): disclaimer, no advice, no warranty.`,
+    `- [Full text of every guide](${absoluteUrl('/llms-full.txt')}): this file plus each guide in plain text.`,
+    `- [Sitemap](${absoluteUrl('/sitemap.txt')}): every page, one URL per line.`,
     '',
   ]
 }
@@ -75,3 +79,26 @@ export function textResponse(lines: string[]): Response {
     },
   })
 }
+
+/** Reads one attribute of a JSX tag written in an article: name="value". */
+function attribute(tag: string, name: string): string {
+  return new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1] ?? ''
+}
+
+/**
+ * An article's MDX as plain Markdown for llms-full.txt: <Figure> tags become a
+ * Markdown image with its caption, site links become absolute, and links to
+ * articles that are not live yet become plain text (they would 404).
+ */
+export function articleToMarkdown(content: string, liveSlugs: ReadonlySet<string>): string {
+  return content
+    .replace(/<Figure\b[^>]*\/>/g, (tag) => {
+      const src = attribute(tag, 'src')
+      return `![${attribute(tag, 'alt')}](${src.startsWith('/') ? absoluteUrl(src) : src})\n\n*${attribute(tag, 'caption')}*`
+    })
+    .replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, (_match, text: string, href: string) =>
+      isPendingArticleLink(href, liveSlugs) ? text : `[${text}](${absoluteUrl(href)})`
+    )
+    .trim()
+}
+

@@ -6,10 +6,10 @@ import { pageMetadata } from '@/lib/metadata'
 import { SITE_NAME, WEBSITE_ID, absoluteUrl } from '@/lib/site'
 
 export const metadata: Metadata = pageMetadata({
-  title: 'Trading 212 Guides: Exports, Dividends, Fees & Returns | Vizvest',
+  title: 'Trading 212 Guides: Exports, Dividends, Fees | Vizvest',
   socialTitle: 'Guides for Trading 212 investors',
   description:
-    'Plain-English guides for Trading 212 investors: exporting your CSV, tracking dividends, understanding fees, pies, currency and working out your real return.',
+    'Plain-English guides for Trading 212 investors: exporting your CSV, tracking dividends, fees, pies, currency and working out your real return.',
   path: '/articles',
 })
 

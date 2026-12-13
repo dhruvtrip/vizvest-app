@@ -9,7 +9,8 @@
 .cursor/
 
 #Claude
-.claude/
+.claude/*
+!.claude/skills/
 
 # Documentation
 .docs/
@@ -48,3 +49,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+/scripts/screenshots/out/
+/scripts/screenshots/example-export.csv

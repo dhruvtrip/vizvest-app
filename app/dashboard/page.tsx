@@ -185,7 +185,7 @@ export default function DashboardPage () {
 
       {hasData && <DashboardSidebar />}
 
-      <main className="w-full min-w-0 flex-1">
+      <main id="main-content" className="w-full min-w-0 flex-1">
         {/* Never on top of the split review: that one is waiting for an answer. */}
         <EmailSignupDialog show={showSignupDialog && !isSplitReviewOpen} />
         <SplitReviewToast />

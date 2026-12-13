@@ -9,7 +9,7 @@ import { pageMetadata } from '@/lib/metadata'
 export const metadata: Metadata = pageMetadata({
   title: 'Terms of Use and Disclaimer | Vizvest',
   description:
-    'Vizvest is for information only. It is not financial or tax advice, its figures can contain errors, and you should check them and consult a qualified tax adviser.',
+    'Vizvest is for information only and is not financial or tax advice. Its figures can contain errors, so check them and consult a qualified tax adviser.',
   path: '/terms',
 })
 
