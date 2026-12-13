@@ -24,6 +24,7 @@
 
   --reveal-distance: 20px;
   --stagger-pop: 100ms;
+  --rise-in-stagger: 100ms;    /* second page-load rise, after the first */
   --stagger-menu: 50ms;
   --press-scale: 0.96;
 }
