@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useCallback, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { motion, AnimatePresence } from 'framer-motion'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { useShallow } from 'zustand/react/shallow'
 import { CSVUpload } from '@/components/features/csv-upload'
 import { PortfolioOverview } from '@/components/features/portfolio-overview'
@@ -175,7 +175,7 @@ export default function DashboardPage () {
   }, [uploadInfo, normalizedTransactions.length, isAlertDismissed, dismissAlert])
 
   const handleUploadAnother = useCallback(() => {
-    posthog.capture('upload_another_file_clicked', { location: 'dashboard_banner' })
+    capture('upload_another_file_clicked', { location: 'dashboard_banner' })
     uploadAnother()
   }, [uploadAnother])
 

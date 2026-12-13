@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { Tile } from '@/components/ui/tile'
 import { badgeVariants } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -307,7 +307,7 @@ export function PortfolioOverview({ className }: PortfolioOverviewProps) {
   const visibleClosed = showAllClosed ? closed : closed.slice(0, CLOSED_PREVIEW)
 
   const open = (position: Position, source: PositionSource) => {
-    posthog.capture('stock_selected', { source })
+    capture('stock_selected', { source })
     setSelectedPositionId(position.id)
   }
 

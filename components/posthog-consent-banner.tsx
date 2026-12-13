@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import posthog from 'posthog-js'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { X } from '@/components/icons'
 import { getConsentStatus, setConsentStatus } from '@/lib/posthog-privacy'
+import { withPostHog } from '@/lib/analytics'
 import { OPEN_CONSENT_EVENT } from '@/components/manage-analytics-button'
 
 export function PostHogConsentBanner() {
@@ -40,17 +40,13 @@ export function PostHogConsentBanner() {
     setCurrentConsent('accepted')
     setShowBanner(false)
 
-    // Opt in and upgrade to persistent storage now that user has consented (GDPR)
-    if (typeof window !== 'undefined') {
-      try {
-        posthog.set_config({ persistence: 'localStorage+cookie' })
-        posthog.opt_in_capturing()
-        posthog.register({ consent_state: 'accepted' })
-      } catch (error) {
-        // PostHog might not be fully initialized yet, but consent is saved
-        console.debug('PostHog opt-in called before initialization')
-      }
-    }
+    // Opt in and upgrade to persistent storage now that user has consented (GDPR).
+    // If PostHog has not loaded yet this waits for it; it also starts with the saved choice.
+    withPostHog((posthog) => {
+      posthog.set_config({ persistence: 'localStorage+cookie' })
+      posthog.opt_in_capturing()
+      posthog.register({ consent_state: 'accepted' })
+    })
   }
 
   const handleReject = () => {
@@ -58,15 +54,10 @@ export function PostHogConsentBanner() {
     setCurrentConsent('rejected')
     setShowBanner(false)
 
-    // Opt out of PostHog (safe to call even if not fully loaded yet)
-    if (typeof window !== 'undefined') {
-      try {
-        posthog.opt_out_capturing()
-      } catch (error) {
-        // PostHog might not be fully initialized yet, but consent is saved
-        console.debug('PostHog opt-out called before initialization')
-      }
-    }
+    // Opt out of PostHog. If it has not loaded yet this waits for it; it also starts with the saved choice.
+    withPostHog((posthog) => {
+      posthog.opt_out_capturing()
+    })
   }
 
   // Closing without choosing is only offered once a decision already exists

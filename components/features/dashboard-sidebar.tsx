@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import {
   Activity,
@@ -130,15 +130,15 @@ export function DashboardSidebar (props: DashboardSidebarProps = {}) {
     scrollToTop()
     navigate(view)
     if (view === 'dividends') {
-      posthog.capture('dividends_dashboard_viewed')
+      capture('dividends_dashboard_viewed')
     } else if (view === 'activity') {
-      posthog.capture('trading_activity_viewed')
+      capture('trading_activity_viewed')
     }
     requestAnimationFrame(() => scrollToTop())
   }
 
   const handleUploadClick = () => {
-    posthog.capture('upload_another_file_clicked', { location: 'sidebar' })
+    capture('upload_another_file_clicked', { location: 'sidebar' })
     uploadAnother()
   }
 

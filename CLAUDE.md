@@ -119,7 +119,7 @@ One language across the landing page, the dashboard and the reading pages. Token
 
 ### Analytics & Consent
 
-PostHog is integrated via `app/providers/ph-provider.tsx` with a consent banner (`components/posthog-consent-banner.tsx`). All `posthog.capture()` calls should respect the existing consent flow — check `lib/posthog-privacy.ts` for the helpers. Vercel Analytics and Speed Insights are also loaded in the root layout.
+PostHog is initialised in `instrumentation-client.ts`, which loads posthog-js with a dynamic import after the `load` event and an idle moment, so it stays off the main thread while the page starts. Components never import posthog-js: they call `capture()` or `withPostHog()` from `lib/analytics.ts`, which queue until PostHog is ready (a visitor who leaves, or an error thrown, before then is not recorded). The consent banner is `components/posthog-consent-banner.tsx`; consent and the `before_send` scrubbing live in `lib/posthog-privacy.ts`. Vercel Analytics and Speed Insights are also loaded in the root layout.
 
 ### Security Constraints
 

@@ -1,14 +1,23 @@
-import posthog from 'posthog-js'
 import { filterSensitiveProperties, validateEvent, scrubExceptionProperties, getConsentStatus } from '@/lib/posthog-privacy'
+import { postHogUnavailable, setPostHogClient } from '@/lib/analytics'
 
-if (typeof window !== 'undefined' && process.env.NEXT_PUBLIC_POSTHOG_KEY) {
+// posthog-js is loaded late, so it does not compete with the page for the
+// main thread while it starts: after the `load` event, at the next idle moment
+// (or after IDLE_TIMEOUT_MS at the latest). Calls made before then wait in
+// `lib/analytics.ts`. A visitor who leaves, or an error thrown, before this
+// runs is not recorded; that is the accepted cost.
+const IDLE_TIMEOUT_MS = 2000
+
+async function startPostHog(key: string) {
+  const { default: posthog } = await import('posthog-js')
+
   const isLocalhost = window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1' ||
     window.location.hostname === 'localhost:3000'
 
   const savedConsent = getConsentStatus()
 
-  posthog.init(process.env.NEXT_PUBLIC_POSTHOG_KEY, {
+  posthog.init(key, {
     api_host: isLocalhost ? process.env.NEXT_PUBLIC_POSTHOG_HOST! : '/ingest',
     ui_host: process.env.NEXT_PUBLIC_POSTHOG_HOST,
       defaults: '2025-11-30',
@@ -75,4 +84,29 @@ if (typeof window !== 'undefined' && process.env.NEXT_PUBLIC_POSTHOG_KEY) {
         }
       },
     })
+
+  setPostHogClient(posthog)
+}
+
+if (typeof window !== 'undefined' && process.env.NEXT_PUBLIC_POSTHOG_KEY) {
+  const key = process.env.NEXT_PUBLIC_POSTHOG_KEY
+  const start = () => {
+    startPostHog(key).catch((error) => {
+      console.debug('PostHog could not be loaded', error)
+      postHogUnavailable()
+    })
+  }
+  const whenIdle = () => {
+    if ('requestIdleCallback' in window) {
+      window.requestIdleCallback(start, { timeout: IDLE_TIMEOUT_MS })
+    } else {
+      setTimeout(start, 1)
+    }
+  }
+
+  if (document.readyState === 'complete') {
+    whenIdle()
+  } else {
+    window.addEventListener('load', whenIdle, { once: true })
+  }
 }

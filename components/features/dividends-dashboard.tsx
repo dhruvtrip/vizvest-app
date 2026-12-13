@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { AnimatedCurrency, AnimatedCount } from '@/components/ui/animated-number'
 import {
   Table,
@@ -183,7 +183,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
 
   const handleViewModeChange = (mode: ViewMode) => {
     setViewMode(mode)
-    posthog.capture('dividend_view_mode_changed', { view_mode: mode })
+    capture('dividend_view_mode_changed', { view_mode: mode })
   }
 
   const taxShare = formatPercent(summary.taxShare)

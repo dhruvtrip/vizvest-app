@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { Button } from '@/components/ui/button'
 import { Check } from '@/components/icons'
 import { Reveal } from '@/components/motion/reveal'
@@ -40,7 +40,7 @@ export function CTA() {
                 <Button
                   asChild
                   className="w-full"
-                  onClick={() => posthog.capture('get_started_cta_clicked', { location: 'cta_section' })}
+                  onClick={() => capture('get_started_cta_clicked', { location: 'cta_section' })}
                 >
                   <Link href="/dashboard">Open the dashboard</Link>
                 </Button>

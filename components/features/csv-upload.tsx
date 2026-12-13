@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import Papa from 'papaparse'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { cn } from '@/lib/utils'
 import { PAPA_OPTIONS, buildTransactions } from '@/lib/portfolio/parse'
 import type { Trading212Transaction } from '@/types/trading212'
@@ -195,14 +195,14 @@ export function CSVUpload({ onDataParsed, isHidden = false, className }: CSVUplo
     setStagingRejects([])
     setUploadState('parsing')
     const parsingStartedAt = Date.now()
-    posthog.capture('csv_upload_started', { file_count: fileList.length })
+    capture('csv_upload_started', { file_count: fileList.length })
 
     const checked = preflight(fileList)
     const preflightErrors = checked.filter(c => c.error).map(c => c.error as string)
     if (preflightErrors.length > 0) {
       setUploadState('error')
       setErrors(preflightErrors)
-      posthog.capture('csv_upload_failed', { reason: 'preflight', error_count: preflightErrors.length })
+      capture('csv_upload_failed', { reason: 'preflight', error_count: preflightErrors.length })
       return
     }
 
@@ -230,7 +230,7 @@ export function CSVUpload({ onDataParsed, isHidden = false, className }: CSVUplo
     if (allErrors.length > 0) {
       setUploadState('error')
       setErrors(allErrors.slice(0, 10))
-      posthog.capture('csv_upload_failed', { reason: 'validation', error_count: allErrors.length })
+      capture('csv_upload_failed', { reason: 'validation', error_count: allErrors.length })
       return
     }
 
@@ -249,14 +249,14 @@ export function CSVUpload({ onDataParsed, isHidden = false, className }: CSVUplo
     // Legacy single-file callback path (tests, embedded usage) — stays backwards compatible.
     if (onDataParsed && parsed.length === 1) {
       onDataParsed(parsed[0].data, { fileName: parsed[0].fileName, rowCount: parsed[0].data.length })
-      posthog.capture('csv_upload_completed', { file_count: 1 })
+      capture('csv_upload_completed', { file_count: 1 })
       setUploadState('idle')
       resetInput()
       return
     }
 
     useDashboardStore.getState().handleMultipleFilesParsed(parsed)
-    posthog.capture('csv_upload_completed', { file_count: parsed.length })
+    capture('csv_upload_completed', { file_count: parsed.length })
 
     // If a currency conflict was raised the store holds `pendingMerge` and
     // the dialog below handles it. Otherwise commit already happened and the
@@ -307,7 +307,7 @@ export function CSVUpload({ onDataParsed, isHidden = false, className }: CSVUplo
 
   const handleButtonClick = () => {
     if (uploadState === 'parsing') return
-    posthog.capture('csv_upload_clicked')
+    capture('csv_upload_clicked')
     fileInputRef.current?.click()
   }
 
@@ -611,11 +611,11 @@ export function CSVUpload({ onDataParsed, isHidden = false, className }: CSVUplo
           currencies={pendingMerge.uniqueBaseCurrencies}
           perFileBreakdown={pendingMerge.perFileBaseCurrencies}
           onSelect={(currency) => {
-            posthog.capture('csv_upload_currency_chosen', { currency })
+            capture('csv_upload_currency_chosen', { currency })
             commitMerge(pendingMerge, currency)
           }}
           onCancel={() => {
-            posthog.capture('csv_upload_currency_cancelled')
+            capture('csv_upload_currency_cancelled')
             cancelPendingMerge()
             handleReset()
           }}

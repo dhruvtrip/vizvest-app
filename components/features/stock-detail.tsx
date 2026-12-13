@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { Button } from '@/components/ui/button'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Tile, TileNote } from '@/components/ui/tile'
@@ -167,7 +167,7 @@ export function StockDetail({ className }: StockDetailProps) {
   // Splits the file does not state can be checked, and a suspected one answered, in the split review.
   const reviewable = position.partialReason === 'jump' || position.splits.some((split) => split.source !== 'export')
   const reviewSplits = () => {
-    posthog.capture('split_review_opened', { origin: 'position' })
+    capture('split_review_opened', { origin: 'position' })
     setSplitReviewOpen(true)
   }
 
