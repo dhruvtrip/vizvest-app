@@ -16,6 +16,7 @@
   --dur-ui: 150ms;            /* buttons, links, row hovers */
   --dur-swap: 200ms;          /* icon swaps, nav compact, menu items */
   --dur-nav: 300ms;           /* nav show and hide, shadows, grayscale */
+  --dur-close: 150ms;         /* small-screen menu and consent banner closing */
   --dur-spring: 355ms;        /* theme switch knob */
   --dur-pop: 400ms;           /* staggered pops */
   --dur-reveal: 500ms;        /* section reveal */

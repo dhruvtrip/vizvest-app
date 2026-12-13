@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useInView } from 'framer-motion'
 import {
   AreaTrend,
   BarRows,
@@ -17,6 +16,7 @@ import {
   type Segment,
 } from '@/components/charts'
 import { PanelSwap, SlidingTabs } from '@/components/motion'
+import { useOnScreen } from '@/components/motion/use-on-screen'
 import { useReducedMotionSafe } from '@/components/motion/use-reduced-motion-safe'
 import { Activity, HandCoins, LayoutDashboard } from '@/components/icons'
 
@@ -121,7 +121,7 @@ export function ProductPreview() {
   const [hovering, setHovering] = useState(false)
   const [focusWithin, setFocusWithin] = useState(false)
   const [hidden, setHidden] = useState(false)
-  const inView = useInView(cardRef, { amount: 0.3 })
+  const inView = useOnScreen(cardRef, { amount: 0.3 })
   const reduced = useReducedMotionSafe()
   const cycling = auto && !reduced
 

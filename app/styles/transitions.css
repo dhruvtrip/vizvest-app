@@ -753,3 +753,47 @@
 @keyframes t-fade-in {
   from { opacity: 0.01; }
 }
+
+/* ── Section reveal: <Reveal> ─────────────────────────────────────────────── */
+/* Fades in and rises once, when the block is first on screen (the component
+   sets data-shown). Reduced motion keeps the fade and drops the rise. */
+.t-reveal {
+  opacity: 0;
+  transform: translateY(var(--reveal-distance));
+  transition:
+    opacity var(--dur-reveal) var(--ease-reveal) var(--reveal-delay, 0s),
+    transform var(--dur-reveal) var(--ease-reveal) var(--reveal-delay, 0s);
+}
+.t-reveal-slow {
+  transition-duration: var(--dur-reveal-slow);
+  transition-timing-function: var(--ease-settle);
+}
+.t-reveal[data-shown] {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-reveal { transform: none; }
+}
+
+/* ── Consent banner (components/posthog-consent-banner.tsx) ──────────────── */
+/* Rises in, and drops a little as it fades out; data-state comes from
+   usePresence. Reduced motion keeps only the fade. */
+.consent-banner {
+  opacity: 0;
+  transform: translateY(8px);
+  transition-property: opacity, transform;
+  transition-duration: var(--dur-close);
+  transition-timing-function: var(--ease-settle);
+}
+.consent-banner[data-state="enter"] {
+  transform: translateY(12px);
+}
+.consent-banner[data-state="open"] {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--dur-nav);
+}
+@media (prefers-reduced-motion: reduce) {
+  .consent-banner { transform: none !important; }
+}

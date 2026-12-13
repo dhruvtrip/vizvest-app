@@ -1,9 +1,10 @@
 'use client'
 
 import { Children, useCallback, useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import { animate, useInView } from 'framer-motion'
 import { cn } from '@/lib/utils'
 import { readCssMs, readCssNumber } from './css-time'
+import { tween as tweenTo } from './tween'
+import { useOnScreen } from './use-on-screen'
 import { useReducedMotionSafe } from './use-reduced-motion-safe'
 
 const EASE_RATE = [0.22, 1, 0.36, 1] as const
@@ -30,7 +31,7 @@ export function Orbit({ children, className }: OrbitProps) {
   const visible = useRef(false)
   const tween = useRef<{ stop: () => void } | null>(null)
   const reduced = useReducedMotionSafe()
-  const inView = useInView(rootRef, { margin: '120px' })
+  const inView = useOnScreen(rootRef, { amount: 0, margin: '120px' })
 
   // Every animation under the stage shares one rate, so ring, faces and
   // depth fades stay in step while they speed up or slow down.
@@ -48,8 +49,8 @@ export function Orbit({ children, className }: OrbitProps) {
     const ms = readCssMs(root, '--orbit-rate-dur', 600)
     const target = !visible.current ? 0 : hovering.current ? slow : 1
     tween.current?.stop()
-    tween.current = animate(rate.current, target, {
-      duration: ms / 1000,
+    tween.current = tweenTo(rate.current, target, {
+      duration: ms,
       ease: EASE_RATE,
       onUpdate: applyRate,
     })

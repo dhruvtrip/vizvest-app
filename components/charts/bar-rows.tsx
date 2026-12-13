@@ -1,13 +1,16 @@
 'use client'
 
 import * as React from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import dynamic from 'next/dynamic'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { useReducedMotionSafe } from '@/components/motion/use-reduced-motion-safe'
 import { finite, useGrowPhase } from './internal'
 import { seriesVar, toneVar, type SeriesColor } from './palette'
 import { ChartEmpty } from './chart-states'
+
+// Only rows with `renderDetail` (the dashboard) load this, and with it framer-motion.
+const BarRowDetail = dynamic(() => import('./bar-row-detail'), { ssr: false })
 
 export type BarRow = {
   id: string
@@ -200,20 +203,9 @@ export function BarRows({
                 <div className={rowClass}>{content}</div>
               )}
               {renderDetail ? (
-                <AnimatePresence initial={false}>
-                  {selected ? (
-                    <motion.div
-                      key="detail"
-                      className="col-span-full overflow-hidden"
-                      initial={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
-                      animate={reduced ? { opacity: 1 } : { height: 'auto', opacity: 1 }}
-                      exit={reduced ? { opacity: 0, transition: { duration: 0.15 } } : { height: 0, opacity: 0, transition: { duration: 0.15, ease: [0.22, 1, 0.36, 1] } }}
-                      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
-                    >
-                      <div className="pb-2 pt-1">{renderDetail(row)}</div>
-                    </motion.div>
-                  ) : null}
-                </AnimatePresence>
+                <BarRowDetail open={selected} reduced={reduced}>
+                  {selected ? renderDetail(row) : null}
+                </BarRowDetail>
               ) : null}
             </li>
           )
