@@ -115,7 +115,7 @@ One language across the landing page, the dashboard and the reading pages. Token
 - **Controls:** every button is a pill (`components/ui/button.tsx` variants). Theme switch is `components/theme-toggle.tsx`; the wordmark is `components/logo.tsx`.
 - **Icons:** Keyline Icons, rounded stroke, generated into `components/icons/` by `npm run icons` (add names in `scripts/generate-icons.mjs`). Import from `@/components/icons`; do not add another icon library.
 - **Charts:** `components/charts/` (dependency-free). Dashboard views are composed from `DashboardPage`, `PageHeader` and `Region` in `components/features/dashboard-layout.tsx`.
-- **Motion:** `components/motion/` wraps the transitions in `app/styles/transitions.css`; tokens are in `app/styles/motion-tokens.css`. Name transitioned properties (never `transition-all`), press scale is 0.96, movement respects `prefers-reduced-motion`.
+- **Motion:** `components/motion/` wraps the transitions in `app/styles/transitions.css`; tokens are in `app/styles/motion-tokens.css`. Name transitioned properties (never `transition-all`), press scale is 0.96, movement respects `prefers-reduced-motion`. framer-motion is for the dashboard only (`MotionProvider` in `app/dashboard/layout.tsx`); the marketing pages must not import it. Entrance fades start at opacity 0.01, never 0, so the content still counts for Largest Contentful Paint.
 
 ### Analytics & Consent
 
