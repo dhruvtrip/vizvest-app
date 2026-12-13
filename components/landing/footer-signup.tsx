@@ -1,7 +1,7 @@
 'use client'
 
 import { useId, useState } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SuccessCheck, useShake } from '@/components/motion'
@@ -18,7 +18,7 @@ export function FooterSignup() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setStatus('loading')
-    posthog.capture('footer_signup_submitted')
+    capture('footer_signup_submitted')
     const res = await fetch('/api/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -26,11 +26,11 @@ export function FooterSignup() {
     })
     if (res.ok) {
       setStatus('success')
-      posthog.capture('footer_signup_success')
+      capture('footer_signup_success')
     } else {
       setStatus('error')
       shake()
-      posthog.capture('footer_signup_error')
+      capture('footer_signup_error')
     }
   }
 

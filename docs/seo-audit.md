@@ -165,18 +165,36 @@ Lighthouse 13.8.0, mobile preset with simulated throttling (4x CPU slowdown), ag
 
 | Page | Build | Score | LCP | TBT | CLS |
 |---|---|---|---|---|---|
-| `/articles/trading-212-fees-explained` | this branch | 94 | 1.1 s | 290 ms | 0 |
-| `/dashboard` | this branch | 93 | 1.1 s | 310 ms | 0 |
-| `/` | this branch (3 runs) | 62 to 66 | 5.9 to 6.0 s | 480 to 620 ms | 0 |
-| `/` | main, before this branch (2 runs) | 56 to 63 | 6.8 s | 530 to 890 ms | 0 |
+| `/articles/trading-212-fees-explained` | audit branch (now main) | 94 | 1.1 s | 290 ms | 0 |
+| `/dashboard` | audit branch (now main) | 93 | 1.1 s | 310 ms | 0 |
+| `/` | audit branch (now main), 3 runs | 62 to 66 | 5.9 to 6.0 s | 480 to 620 ms | 0 |
+| `/` | main before the audit branch, 2 runs | 56 to 63 | 6.8 s | 530 to 890 ms | 0 |
+| `/` | `claude/home-lcp`, 3 runs (see P1) | 90 to 94 | 1.1 s | 290 to 410 ms | 0 |
 
-### P1. Home page LCP about 6 s in the lab (pre-existing, not caused by this branch)
-- Evidence: the LCP element is the product demo panel (`components/landing/product-demo.tsx`, `div.panel-texture`); its LCP time equals Time to Interactive (6.0 s), with about 1.3 s of render delay after the HTML arrives. Main measures the same or worse.
-- Tried: replacing the panel's framer-motion `Reveal` with the CSS `t-rise-in` the hero uses. No change (5.9 to 6.0 s), so the fade is not the cause; reverted.
-- Likely cause, to confirm with a performance trace: the live demo inside the panel (`components/landing/product-preview.tsx`, a client component) cycles views on its own, and each swap paints new content, which Lighthouse keeps counting as LCP candidates until there is user input.
-- Fix: a separate performance task. Profile the home page, then consider rendering the demo's first view as static markup and starting the cycle only after the first user interaction or after load.
-- How we'd know it worked: home LCP under 2.5 s in the same Lighthouse setup, and p75 LCP under 2.5 s in Vercel Speed Insights.
-- Owner: Code (follow-up PR)
+Production baseline for `/` before the P1 fix, from the owner's PageSpeed Insights mobile run: score 82, FCP 1.2 s, LCP 4.8 s, TBT 90 ms, CLS 0. Field TBT is far lower than the lab's, so LCP was the real problem.
+
+### P1. Home page LCP about 6 s in the lab (fixed on `claude/home-lcp`, verify in production)
+- Cause, confirmed from the Lighthouse traces: the entrance fades started at opacity 0. Chrome does not count anything painted at opacity 0 as a Largest Contentful Paint candidate, and does not check again when an animation reveals it. The hero's CSS `t-rise-in` started at opacity 0, so the H1 never became a candidate. The demo panel's framer-motion `Reveal` was server-rendered at opacity 0, so the only candidate was the panel's noise texture (`.panel-texture::before`), painted after hydration. Lighthouse's simulation then counted all the JavaScript before that paint, so LCP equalled Time to Interactive. (The earlier attempt to swap the panel's `Reveal` for `t-rise-in` changed nothing because that also started at opacity 0. The demo's auto-cycling was ruled out: switching it off left LCP at 6.0 s.)
+- Change, in four steps, each measured:
+  1. `t-rise-in` and `t-fade-in` start at opacity 0.01 (looks the same), and the demo panel rises with CSS 100 ms after the hero (`t-rise-in-after`) instead of the hydrated `Reveal`. The H1 is now LCP at first paint.
+  2. PostHog loads with a dynamic import after the `load` event and an idle moment. Components call `capture()` and `withPostHog()` from `lib/analytics.ts`, which queue until it is ready. Consent and the `before_send` scrubbing are unchanged. Accepted trade-off: a visitor who leaves, or an error thrown, before PostHog loads is not recorded, and a visitor who navigates before then has the first pageview recorded for the page they are on.
+  3. framer-motion is gone from the marketing pages: section reveals, the small-screen menu, the consent banner, counters, the orbit and the demo's in-view check use CSS transitions and `useOnScreen`. `MotionProvider` moved to `app/dashboard/layout.tsx`; the dashboard keeps framer-motion.
+  4. Server components with small client islands (hero, CTA, FAQs, currencies, the scroll statement's logo field): tried and reverted, see below.
+- Lab results for `/`, Lighthouse 13.8.0 mobile, local production builds with a placeholder PostHog key so PostHog is set up as in production, 3 runs each. "Initial scripts" is the gzipped JavaScript the HTML references.
+
+| Build | Score | FCP | LCP | TBT | CLS | Initial scripts |
+|---|---|---|---|---|---|---|
+| main | 68 to 72 | 1.1 to 1.2 s | 6.0 s | 310 to 430 ms | 0 | 355 KiB |
+| step 1: paint at 0.01 opacity | 84 to 89 | 1.1 to 1.3 s | 1.1 to 1.3 s | 460 to 650 ms | 0 | 355 KiB |
+| step 2: PostHog after load | 83 to 92 | 1.1 to 1.3 s | 1.1 to 1.3 s | 340 to 670 ms | 0 | 300 KiB |
+| step 3: no framer-motion on `/` | 90 to 95 | 1.1 s | 1.1 s | 250 to 420 ms | 0 | 255 KiB |
+
+- TBT in this container swings by 300 ms between identical runs, so steps 1 and 2 are within noise; step 3 lowered it (median 500 ms to 270 ms). Step 2 moves PostHog's 53 KiB and its start-up work after Time to Interactive rather than removing it. Lighthouse's total JavaScript transfer rose from 423 to 451 KiB because the `/dashboard` prefetch after load now fetches framer-motion for the dashboard; none of it is on the path to first paint.
+- The RSC payload (`self.__next_f.push` in the HTML) is 288 KB before and 290 KB after. About 200 KB of it is the inlined stylesheet, twice: `experimental.inlineCss` puts the 100 KB stylesheet in the HTML once as a `<style>` and twice more in the payload. The page tree itself is about 85 KB.
+- Step 4 was measured and reverted. Turning hero, CTA, FAQs and currencies into server components with a small tracked-link island saved 2 KiB of gzipped JavaScript but added their markup to the payload (308 KB, 4 KB more gzipped HTML), and FCP and LCP moved from 1.1 s to 1.3 s in 6 of 6 runs (one more simulated round trip for the larger HTML). Adding the scroll statement's logo field made the payload 314 KB. Navbar, demo, snap rails, footer signup and the feature sketches need their state and effects, so they stay client components.
+- Experiment, not committed: with `inlineCss` off, the same build gave score 96 to 99, FCP and LCP 0.9 s, TBT 140 to 230 ms, HTML 278 KB (39 KB gzipped, against 104 KB) and a payload of 87 KB. The lab server compresses with gzip, whose 32 KB window cannot shrink the repeated stylesheet; Vercel serves Brotli, which can (the HTML is about 44 KB in Brotli either way), so the production gain is smaller than the lab's. Worth a production A/B before changing: the stylesheet would become a render-blocking request again, which is why it was inlined.
+- How we'd know it worked: home LCP under 2.5 s in the same Lighthouse setup (done: 1.1 s), and p75 LCP under 2.5 s for `/` in Vercel Speed Insights and PageSpeed Insights after deploy.
+- Owner: Code (done on `claude/home-lcp`); owner to verify in production (owner action 9) and decide on `inlineCss` (owner action 10)
 
 ## Owner actions
 1. Search Console, after this branch deploys: Sitemaps, add `https://www.vizvest.cc/sitemap.txt` next to the XML entry. URL Inspection on `https://www.vizvest.cc/sitemap.xml`, Test live URL; if it passes, remove the XML entry and submit `https://www.vizvest.cc/sitemap.xml?v=2`. Then check Indexing, Pages for indexed URLs rather than waiting on the sitemap status. (The XML sitemap returns 200 `application/xml` to a Googlebot user agent today.)
@@ -187,6 +205,8 @@ Lighthouse 13.8.0, mobile preset with simulated throttling (4x CPU slowdown), ag
 6. Decide the author name (L6) and the lastmod rule for link-only changes (L4).
 7. Record this audit's grounding results (below) in the playbook table and keep the next check on 11 January 2027.
 8. Off-site: genuine answers in the Trading 212 community and on Reddit, a Product Hunt listing; add each real profile to `sameAs` in `app/layout.tsx`.
+9. After `claude/home-lcp` deploys: run PageSpeed Insights mobile on `https://www.vizvest.cc/` (before: score 82, LCP 4.8 s) and, after a few days of traffic, read p75 LCP for `/` in Vercel Speed Insights. Both should be under 2.5 s.
+10. Decide whether to test `experimental.inlineCss: false` in production (P1, last point): compare PageSpeed Insights and Speed Insights LCP for `/` before and after.
 
 ## Grounding check, 12 December 2026
 

@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { animate, useInView } from 'framer-motion'
+import { tween } from './tween'
+import { useOnScreen } from './use-on-screen'
 import { useReducedMotionSafe } from './use-reduced-motion-safe'
 
 interface CountUpProps {
@@ -20,7 +21,7 @@ interface CountUpProps {
  */
 export function CountUp({ value, prefix = '', suffix = '', duration = 2.5, className }: CountUpProps) {
   const ref = useRef<HTMLSpanElement>(null)
-  const inView = useInView(ref, { once: true, margin: '-100px' })
+  const inView = useOnScreen(ref, { once: true, amount: 0, margin: '-100px' })
   const reduced = useReducedMotionSafe()
   const [shown, setShown] = useState(value)
   const started = useRef(false)
@@ -29,8 +30,8 @@ export function CountUp({ value, prefix = '', suffix = '', duration = 2.5, class
     if (!inView || started.current) return
     started.current = true
     if (reduced || value === 0) return
-    const controls = animate(0, value, {
-      duration,
+    const controls = tween(0, value, {
+      duration: duration * 1000,
       ease: [0, 0, 0.58, 1],
       onUpdate: (latest) => setShown(Math.floor(latest)),
       onComplete: () => setShown(value),

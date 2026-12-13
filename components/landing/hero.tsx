@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { Button } from '@/components/ui/button'
 import { ShineRing } from '@/components/motion/shine-ring'
 
@@ -28,7 +28,7 @@ export function Hero() {
             <ShineRing>
               <Button
                 asChild
-                onClick={() => posthog.capture('dashboard_cta_clicked', { location: 'hero_section' })}
+                onClick={() => capture('dashboard_cta_clicked', { location: 'hero_section' })}
               >
                 <Link href="/dashboard">Get started</Link>
               </Button>

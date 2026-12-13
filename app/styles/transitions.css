@@ -729,19 +729,71 @@
 /* ── Page-load rise: the first block on a page ─────────────────────────────── */
 /* Same look as <Reveal>, but CSS-only so it starts at first paint instead of
    waiting for JavaScript to hydrate. Use it for above-the-fold content,
-   where waiting on JS delays Largest Contentful Paint. */
+   where waiting on JS delays Largest Contentful Paint.
+   The fades start at opacity 0.01, not 0: Chrome does not count anything
+   painted at opacity 0 as a Largest Contentful Paint candidate, and does not
+   check again when the animation reveals it, so a fade from 0 pushes LCP back
+   to whatever paints later. 0.01 looks the same and keeps first paint as LCP. */
 .t-rise-in {
-  animation: t-rise-in var(--duration-very-slow) var(--ease-reveal) both;
+  animation: t-rise-in var(--duration-very-slow) var(--ease-reveal) var(--rise-in-delay, 0ms) both;
+}
+/* A second block that lands just after the first (the demo under the hero). */
+.t-rise-in-after {
+  --rise-in-delay: var(--rise-in-stagger);
 }
 @keyframes t-rise-in {
   from {
-    opacity: 0;
-    transform: translateY(20px);
+    opacity: 0.01;
+    transform: translateY(var(--reveal-distance));
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .t-rise-in { animation-name: t-fade-in; }
 }
 @keyframes t-fade-in {
-  from { opacity: 0; }
+  from { opacity: 0.01; }
+}
+
+/* ── Section reveal: <Reveal> ─────────────────────────────────────────────── */
+/* Fades in and rises once, when the block is first on screen (the component
+   sets data-shown). Reduced motion keeps the fade and drops the rise. */
+.t-reveal {
+  opacity: 0;
+  transform: translateY(var(--reveal-distance));
+  transition:
+    opacity var(--dur-reveal) var(--ease-reveal) var(--reveal-delay, 0s),
+    transform var(--dur-reveal) var(--ease-reveal) var(--reveal-delay, 0s);
+}
+.t-reveal-slow {
+  transition-duration: var(--dur-reveal-slow);
+  transition-timing-function: var(--ease-settle);
+}
+.t-reveal[data-shown] {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .t-reveal { transform: none; }
+}
+
+/* ── Consent banner (components/posthog-consent-banner.tsx) ──────────────── */
+/* Rises in, and drops a little as it fades out; data-state comes from
+   usePresence. Reduced motion keeps only the fade. */
+.consent-banner {
+  opacity: 0;
+  transform: translateY(8px);
+  transition-property: opacity, transform;
+  transition-duration: var(--dur-close);
+  transition-timing-function: var(--ease-settle);
+}
+.consent-banner[data-state="enter"] {
+  transform: translateY(12px);
+}
+.consent-banner[data-state="open"] {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--dur-nav);
+}
+@media (prefers-reduced-motion: reduce) {
+  .consent-banner { transform: none !important; }
 }

@@ -108,3 +108,44 @@ button.currency-chip--inline:active {
 .snap-rail-scroll::-webkit-scrollbar {
   display: none;
 }
+
+/* --------------------------------------------------------------------------
+   Small-screen menu (components/landing/navbar.tsx). The panel opens to its
+   content height, then the links slide in one by one; closing fades the
+   panel away. data-state comes from usePresence. Reduced motion keeps the
+   fades and the height, and drops the movement.
+   -------------------------------------------------------------------------- */
+.nav-menu {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-10px);
+  transition-property: grid-template-rows, opacity, transform;
+  transition-duration: var(--dur-close);
+  transition-timing-function: var(--ease-settle);
+}
+.nav-menu > * {
+  min-height: 0;
+  overflow: hidden;
+}
+.nav-menu[data-state="open"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--dur-nav);
+  transition-timing-function: var(--ease-glide);
+}
+.nav-menu-item {
+  transition-property: opacity, transform;
+  transition-duration: var(--dur-swap);
+  transition-timing-function: var(--ease-glide);
+  transition-delay: calc(var(--i, 0) * var(--stagger-menu));
+}
+.nav-menu[data-state="enter"] .nav-menu-item {
+  opacity: 0;
+  transform: translateX(-20px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-menu,
+  .nav-menu-item { transform: none !important; }
+}

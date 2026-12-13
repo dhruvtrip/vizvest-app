@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { pageMetadata } from '@/lib/metadata'
 import { DashboardHeader } from '@/components/features/dashboard-header'
+import { MotionProvider } from '@/components/motion/motion-provider'
 
 export const metadata: Metadata = pageMetadata({
   title: 'Trading 212 Portfolio Analyser: Upload Your CSV | Vizvest',
@@ -16,9 +17,13 @@ export default function DashboardLayout({
   children: React.ReactNode
 }) {
   return (
-    <div className="min-h-screen bg-background">
-      <DashboardHeader />
-      {children}
-    </div>
+    // framer-motion is used by the dashboard only, so its reduced-motion
+    // setting lives here rather than in the root layout.
+    <MotionProvider>
+      <div className="min-h-screen bg-background">
+        <DashboardHeader />
+        {children}
+      </div>
+    </MotionProvider>
   )
 }

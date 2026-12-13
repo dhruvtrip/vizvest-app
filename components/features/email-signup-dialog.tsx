@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import {
   Dialog,
   DialogContent,
@@ -27,7 +27,7 @@ export function EmailSignupDialog({ show }: { show: boolean }) {
     if (!show) return
     if (localStorage.getItem(STORAGE_KEY)) return
     setOpen(true)
-    posthog.capture('signup_dialog_shown')
+    capture('signup_dialog_shown')
   }, [show])
 
   useEffect(() => {
@@ -44,7 +44,7 @@ export function EmailSignupDialog({ show }: { show: boolean }) {
   const handleOpenChange = (next: boolean) => {
     if (!next) {
       localStorage.setItem(STORAGE_KEY, 'true')
-      posthog.capture('signup_dialog_dismissed')
+      capture('signup_dialog_dismissed')
     }
     setOpen(next)
   }
@@ -52,7 +52,7 @@ export function EmailSignupDialog({ show }: { show: boolean }) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setStatus('loading')
-    posthog.capture('signup_dialog_submitted')
+    capture('signup_dialog_submitted')
     const res = await fetch('/api/subscribe', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -61,10 +61,10 @@ export function EmailSignupDialog({ show }: { show: boolean }) {
     if (res.ok) {
       localStorage.setItem(STORAGE_KEY, 'true')
       setStatus('success')
-      posthog.capture('signup_dialog_success')
+      capture('signup_dialog_success')
     } else {
       setStatus('error')
-      posthog.capture('signup_dialog_error')
+      capture('signup_dialog_error')
     }
   }
 

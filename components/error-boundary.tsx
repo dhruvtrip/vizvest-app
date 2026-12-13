@@ -1,7 +1,7 @@
 'use client'
 
 import { Component, ReactNode } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { Button } from '@/components/ui/button'
 import { CircleAlert } from '@/components/icons'
 import { sanitizeError } from '@/lib/posthog-privacy'
@@ -41,7 +41,7 @@ export class ErrorBoundary extends Component<Props, State> {
     // Track error with PostHog (only error type/name, not full message).
     // `area` + `route` are non-PII grouping context so we can still tell WHERE
     // errors happen without capturing WHAT the user's data was.
-    posthog.capture('error_boundary_triggered', {
+    capture('error_boundary_triggered', {
       error_type: sanitized.error_type,
       error_name: sanitized.error_name,
       area: this.props.area ?? 'unknown',

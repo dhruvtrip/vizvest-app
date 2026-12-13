@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { AnimatePresence, motion } from 'framer-motion'
 import { Button } from '@/components/ui/button'
 import { Logo } from '@/components/logo'
 import { ThemeToggle } from '@/components/theme-toggle'
 import { Menu, X } from '@/components/icons'
+import { usePresence } from '@/components/motion/use-presence'
 import { cn } from '@/lib/utils'
 
 const navLinks = [
@@ -15,11 +15,6 @@ const navLinks = [
   { label: 'FAQ', href: '/#faqs' },
   { label: 'Articles', href: '/articles' },
 ]
-
-const menuItem = {
-  closed: { opacity: 0, x: -20 },
-  open: { opacity: 1, x: 0, transition: { duration: 0.2, ease: 'easeInOut' as const } },
-}
 
 const COMPACT_AFTER = 50
 const HIDE_AFTER = 150
@@ -35,6 +30,7 @@ export function Navbar() {
   const [open, setOpen] = useState(false)
   const lastY = useRef(0)
   const menuButtonRef = useRef<HTMLButtonElement>(null)
+  const menu = usePresence<HTMLDivElement>(open, { exitDuration: '--dur-close' })
 
   useEffect(() => {
     const onScroll = () => {
@@ -142,26 +138,13 @@ export function Navbar() {
           </nav>
         </div>
 
-        {/* Small-screen menu: the panel opens to its content height, then the links slide in one by one. */}
-        <AnimatePresence initial={false}>
-          {open && (
-            <motion.div
-              id="mobile-menu"
-              key="mobile-menu"
-              initial={{ height: 0, opacity: 0, y: -10 }}
-              animate={{ height: 'auto', opacity: 1, y: 0 }}
-              exit={{ height: 0, opacity: 0, y: -10, transition: { duration: 0.15, ease: 'easeOut' } }}
-              transition={{ duration: 0.3, ease: 'easeInOut' }}
-              className="overflow-hidden lg:hidden"
-            >
-              <motion.div
-                initial="closed"
-                animate="open"
-                variants={{ closed: {}, open: { transition: { staggerChildren: 0.05 } } }}
-                className="mt-2 flex flex-col gap-1 rounded-2xl border border-border bg-background p-3 shadow-nav"
-              >
-                {navLinks.map((link) => (
-                  <motion.div key={link.label} variants={menuItem}>
+        {/* Small-screen menu: the panel opens to its content height, then the links slide in one by one (.nav-menu). */}
+        {menu.mounted && (
+          <div id="mobile-menu" ref={menu.ref} data-state={menu.state} className="nav-menu lg:hidden">
+            <div>
+              <div className="mt-2 flex flex-col gap-1 rounded-2xl border border-border bg-background p-3 shadow-nav">
+                {navLinks.map((link, index) => (
+                  <div key={link.label} className="nav-menu-item" style={{ '--i': index } as React.CSSProperties}>
                     <Link
                       href={link.href}
                       onClick={() => setOpen(false)}
@@ -169,17 +152,23 @@ export function Navbar() {
                     >
                       {link.label}
                     </Link>
-                  </motion.div>
+                  </div>
                 ))}
-                <motion.div variants={menuItem} className="my-2 border-t border-border" />
-                <motion.div variants={menuItem} className="flex items-center justify-between gap-2 px-4 pb-1">
+                <div
+                  className="nav-menu-item my-2 border-t border-border"
+                  style={{ '--i': navLinks.length } as React.CSSProperties}
+                />
+                <div
+                  className="nav-menu-item flex items-center justify-between gap-2 px-4 pb-1"
+                  style={{ '--i': navLinks.length + 1 } as React.CSSProperties}
+                >
                   <span className="text-sm text-muted-foreground">Theme</span>
                   <ThemeToggle />
-                </motion.div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </header>
   )

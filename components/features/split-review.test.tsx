@@ -6,7 +6,7 @@ import { isSwitchable, useDashboardStore } from '@/stores/useDashboardStore'
 import { SplitReviewDialog } from './split-review-dialog'
 import { SplitReviewToast } from './split-review-toast'
 
-vi.mock('posthog-js', () => ({ default: { capture: vi.fn() } }))
+vi.mock('@/lib/analytics', () => ({ capture: vi.fn() }))
 
 const TESLA = { isin: 'US88160R1014', ticker: 'TSLA', name: 'Tesla' }
 

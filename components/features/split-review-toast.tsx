@@ -1,7 +1,7 @@
 'use client'
 
 import { AnimatePresence, motion } from 'framer-motion'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { useShallow } from 'zustand/react/shallow'
 import { Button } from '@/components/ui/button'
 import { Split, TriangleAlert, X } from '@/components/icons'
@@ -34,7 +34,7 @@ export function SplitReviewToast() {
   const Icon = notice?.needsAnswer ? TriangleAlert : Split
 
   const review = () => {
-    posthog.capture('split_review_opened', { origin: 'toast' })
+    capture('split_review_opened', { origin: 'toast' })
     setReviewOpen(true)
   }
 

@@ -1,11 +1,15 @@
 // Motion kit: React wrappers around the transitions.dev snippets in
-// app/styles/transitions.css, plus the framer-motion page-level helpers.
+// app/styles/transitions.css. None of it uses framer-motion, so the marketing
+// pages never load it. The dashboard's framer-motion settings live in
+// ./motion-provider, imported directly by app/dashboard/layout.tsx.
 
-export { MotionProvider } from './motion-provider'
-export { Reveal, PopGroup, PopItem } from './reveal'
+export { Reveal } from './reveal'
 export { CountUp } from './count-up'
 export { useReducedMotionSafe } from './use-reduced-motion-safe'
 export { useOnScreen } from './use-on-screen'
+export { usePresence } from './use-presence'
+export type { PresenceState } from './use-presence'
+export { tween, cubicBezier } from './tween'
 
 export { SlidingTabs } from './sliding-tabs'
 export type { SlidingTabsItem, SlidingTabsProps } from './sliding-tabs'

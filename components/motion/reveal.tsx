@@ -1,12 +1,10 @@
 'use client'
 
-import { motion, type HTMLMotionProps } from 'framer-motion'
+import { useRef, type CSSProperties, type HTMLAttributes } from 'react'
 import { cn } from '@/lib/utils'
+import { useOnScreen } from './use-on-screen'
 
-const EASE_REVEAL = [0.25, 0.46, 0.45, 0.94] as const
-const EASE_SETTLE = [0, 0, 0.58, 1] as const
-
-interface RevealProps extends Omit<HTMLMotionProps<'div'>, 'initial' | 'whileInView' | 'viewport'> {
+interface RevealProps extends HTMLAttributes<HTMLDivElement> {
   /** Seconds to wait before the reveal starts. */
   delay?: number
   /** 600ms with a softer curve, for a block that should land after its neighbours. */
@@ -16,54 +14,22 @@ interface RevealProps extends Omit<HTMLMotionProps<'div'>, 'initial' | 'whileInV
 /**
  * Section reveal: fade in and rise 20px, once, when 15% is on screen.
  * Under reduced motion the rise is dropped and the fade stays.
+ * The transition is CSS (`.t-reveal` in app/styles/transitions.css); this
+ * component only says when the block has been seen.
  */
-export function Reveal({ delay = 0, slow = false, className, children, ...props }: RevealProps) {
+export function Reveal({ delay = 0, slow = false, className, style, children, ...props }: RevealProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const shown = useOnScreen(ref, { once: true, amount: 0.15 })
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.15 }}
-      transition={{ duration: slow ? 0.6 : 0.5, ease: slow ? EASE_SETTLE : EASE_REVEAL, delay }}
-      className={className}
+    <div
+      ref={ref}
+      data-shown={shown || undefined}
+      className={cn('t-reveal', slow && 't-reveal-slow', className)}
+      style={delay ? ({ '--reveal-delay': `${delay}s`, ...style } as CSSProperties) : style}
       {...props}
     >
       {children}
-    </motion.div>
-  )
-}
-
-interface PopGroupProps extends Omit<HTMLMotionProps<'div'>, 'initial' | 'whileInView' | 'viewport' | 'variants'> {
-  /** Seconds between each child. */
-  stagger?: number
-}
-
-/** Parent for `PopItem`s: children fade and scale in one after another, once. */
-export function PopGroup({ stagger = 0.1, className, children, ...props }: PopGroupProps) {
-  return (
-    <motion.div
-      initial="hidden"
-      whileInView="shown"
-      viewport={{ once: true, amount: 0.4 }}
-      variants={{ hidden: {}, shown: { transition: { staggerChildren: stagger } } }}
-      className={className}
-      {...props}
-    >
-      {children}
-    </motion.div>
-  )
-}
-
-export function PopItem({ className, children, ...props }: Omit<HTMLMotionProps<'div'>, 'variants'>) {
-  return (
-    <motion.div
-      variants={{
-        hidden: { opacity: 0, scale: 0.9 },
-        shown: { opacity: 1, scale: 1, transition: { duration: 0.4, ease: EASE_SETTLE } },
-      }}
-      className={cn(className)}
-      {...props}
-    >
-      {children}
-    </motion.div>
+    </div>
   )
 }

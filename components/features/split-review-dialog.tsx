@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { useShallow } from 'zustand/react/shallow'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -22,7 +22,7 @@ import { isSwitchable, useDashboardStore, type AnsweredSplit, type SwitchableSpl
 type Verdict = 'confirmed' | 'rejected' | 'undone' | 'switched_off' | 'restored'
 
 /** Verdicts only: no ticker, ratio or amount ever leaves the browser. */
-const track = (verdict: Verdict) => posthog.capture('split_decision_made', { verdict })
+const track = (verdict: Verdict) => capture('split_decision_made', { verdict })
 
 function Heading({ children, count }: { children: React.ReactNode; count: number }) {
   return (

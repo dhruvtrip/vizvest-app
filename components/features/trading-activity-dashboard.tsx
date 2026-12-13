@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { AnimatedCurrency, AnimatedCount } from '@/components/ui/animated-number'
 import { Table, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
@@ -227,7 +227,7 @@ function TradingActivity({ portfolio, className }: { portfolio: Portfolio; class
   const changeYearFilter = (value: string) => {
     if (value === activeYearFilter) return
     const year = value === ALL_YEARS ? null : Number(value)
-    posthog.capture('trading_year_filter_changed', {
+    capture('trading_year_filter_changed', {
       action: year === null ? 'deselected' : 'selected',
       year: year ?? activeYear
     })

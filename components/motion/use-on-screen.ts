@@ -5,8 +5,10 @@ import { useEffect, useState, type RefObject } from 'react'
 interface OnScreenOptions {
   /** Turn true the first time the element is seen and stay true. */
   once?: boolean
-  /** Share of the element that has to be visible, 0 to 1. */
+  /** Share of the element that has to be visible, 0 to 1. 0 means any part of it. */
   amount?: number
+  /** Grows (positive) or shrinks (negative) the viewport edge, as CSS margin, e.g. `'-100px'`. */
+  margin?: string
 }
 
 /**
@@ -15,7 +17,7 @@ interface OnScreenOptions {
  */
 export function useOnScreen<T extends Element>(
   ref: RefObject<T | null>,
-  { once = false, amount = 0.15 }: OnScreenOptions = {}
+  { once = false, amount = 0.15, margin }: OnScreenOptions = {}
 ): boolean {
   const [onScreen, setOnScreen] = useState(false)
 
@@ -36,11 +38,11 @@ export function useOnScreen<T extends Element>(
           setOnScreen(false)
         }
       },
-      { threshold: amount }
+      { threshold: amount, rootMargin: margin }
     )
     observer.observe(el)
     return () => observer.disconnect()
-  }, [ref, once, amount])
+  }, [ref, once, amount, margin])
 
   return onScreen
 }

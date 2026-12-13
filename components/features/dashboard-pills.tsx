@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import posthog from 'posthog-js'
+import { capture } from '@/lib/analytics'
 import { useShallow } from 'zustand/react/shallow'
 import { Badge, badgeVariants } from '@/components/ui/badge'
 import { Calendar, Split } from '@/components/icons'
@@ -45,7 +45,7 @@ function SplitReviewChip () {
     <button
       type="button"
       onClick={() => {
-        posthog.capture('split_review_opened', { origin: 'header' })
+        capture('split_review_opened', { origin: 'header' })
         open(true)
       }}
       className={cn(
