@@ -25,7 +25,7 @@ How the site is set up for search engines and AI assistants, and the rules for w
 | Internal links | "Guides" on the home page (export guide and portfolio tracker pinned, then the four newest: `getHomeGuides()` in `lib/articles.ts`), "Guides" column in the footer, "Keep reading" and "On this page" on every article |
 | Entity links | `sameAs` on the Organization in `app/layout.tsx`. Add every new public Vizvest profile there |
 | Security headers | `headers()` in `next.config.mjs`: nosniff, Referrer-Policy, X-Frame-Options, Permissions-Policy and a report-only Content-Security-Policy |
-| E-E-A-T and legal | `/about` (who makes Vizvest, editorial standards, independence from Trading 212), `/terms` (no advice, errors possible, no warranty, limitation of liability), footer disclaimer |
+| E-E-A-T and legal | `/about` (first person: who makes Vizvest, why, privacy first, how the guides are written, independence from Trading 212), `/terms` (no advice, privacy first and what it means for the figures, no warranty, limitation of liability), footer line (not advice, not affiliated, terms link) |
 
 When a static page changes in a way Google counts as significant (its main content, structured data or links), update its date constant in `lib/sitemap-entries.ts`. A `lastmod` that moves on every deploy teaches Google to ignore it.
 
@@ -39,6 +39,7 @@ When a static page changes in a way Google counts as significant (its main conte
 - Link freely between guides, including to a scheduled one: a link to an article that is not live yet renders as plain text and becomes a link on its publish day (`isPendingArticleLink()` in `lib/article-links.ts`). Write the sentence so it reads well either way.
 - Only move an article's `lastModified` for a content change a reader would notice: it is also the visible "Updated" date, so a fresh date with nothing new is a false freshness signal. Adding a link is not one. (Google's sitemap guidance counts link changes as significant, so a static page's sitemap date may move for them; articles keep the stricter rule because the date is shown.)
 - Guides are bylined "TRIP", linking to `/about`. That is a deliberate choice; keep the byline and the `/about` Person the same.
+- **Humanizer before publishing.** Every guide goes through the `humanizer` skill (`.claude/skills/humanizer/`, vendored from blader/humanizer, MIT) before its `date` arrives, and again after any rewrite. Then run `seo-content` for the rules above. A phrasing pass alone does not move `lastModified`.
 
 ## Publishing schedule
 
@@ -61,6 +62,7 @@ To schedule an article, give it a future `date`. It stays hidden (404, not in si
 - **Titles and descriptions.** Keep titles to 60 characters and descriptions to 155, or Google cuts them. Lead with the phrase people search (Performance → Queries), not with the brand.
 - **Sitemap still "Couldn't fetch" (12 Dec 2026).** The Domain property shows the www sitemap submitted 28 Nov, never read, 0 pages. The file is valid XML, returns 200 as `application/xml` and is served normally to a Googlebot user agent, so the fault is not in the site. Steps: URL inspection, paste `https://www.vizvest.cc/sitemap.xml`, Test live URL. If the live test passes, remove the entry and submit `https://www.vizvest.cc/sitemap.xml?v=2`. Google also finds the sitemap through the `Sitemap:` line in robots.txt, so check Indexing, Pages for indexed URLs rather than waiting on this status.
 - **AI Overview impressions.** Filter the Generative AI report to the `www` URL, not the old apex URL, which stopped receiving impressions when the move to `www` completed.
+- **Generative AI report, 15 Dec 2026 (last 3 months, web).** 10 clicks, 1,540 impressions, CTR 0.7%. Daily impressions were 2 to 24 until 29 Nov, then 20 to 88 from 30 Nov. By page: export guide 797 (657 on the old apex URL, 140 on `www`; the "fewer impressions, down 100%" card is the apex URL handing over to `www`, not a loss), fees 310, trading history 294, dividend tracker 93, portfolio tracker 31, home 21. Pie performance, profit and loss and currency (published 1, 8 and 15 Dec) had none yet. 62% of impressions were from the UK; desktop 65%, but mobile had the higher CTR (1.1% against 0.4%). The report has no queries, so for the zero-click steps in `seo-aeo` export Performance, Search results, Queries filtered to one page at a time. Next look: mid January 2027, when the three December guides have had a month.
 
 ## AI search (GEO)
 

@@ -131,6 +131,10 @@ One language across the landing page, the dashboard and the reading pages. Token
 
 PostHog is initialised in `instrumentation-client.ts`, which loads posthog-js with a dynamic import after the `load` event and an idle moment, so it stays off the main thread while the page starts. Components never import posthog-js: they call `capture()` or `withPostHog()` from `lib/analytics.ts`, which queue until PostHog is ready (a visitor who leaves, or an error thrown, before then is not recorded). The consent banner is `components/posthog-consent-banner.tsx`; consent and the `before_send` scrubbing live in `lib/posthog-privacy.ts`. Vercel Analytics and Speed Insights are also loaded in the root layout.
 
+### Writing
+
+Every guide in `content/articles/` goes through the `humanizer` skill before it is published (rules in `docs/seo-playbook.md`). Copy on `/about` is first person, as the founder; other pages say "we".
+
 ### Security Constraints
 
 Per `.docs/security.md`: all financial data stays in memory only — no `localStorage`, `sessionStorage`, or server persistence. File uploads max 5 MB, CSV only, parsed client-side via PapaParse.
