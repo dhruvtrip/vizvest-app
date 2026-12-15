@@ -29,7 +29,7 @@ Trading 212 profit and loss comes in two parts. Realised profit is what you lock
 
 Realised P&L is the profit or loss on shares you have sold. Unrealised P&L is the profit or loss on shares you still own, measured against the current price.
 
-The distinction matters because the two behave very differently:
+The two behave differently:
 
 | | Realised P&L | Unrealised P&L |
 |---|---|---|
@@ -37,7 +37,7 @@ The distinction matters because the two behave very differently:
 | Changes over time? | No, fixed once the sale settles | Yes, every time the price or exchange rate moves |
 | Where Trading 212 shows it | The Result on each sell in History and your CSV export | The Return on each open position in the app |
 
-A position can be up on paper for years and still end in a realised loss if you sell at the wrong time. Equally, a stock you sold at a profit last year has no unrealised figure at all, because you no longer hold it. Looking at only one side gives you half the picture.
+A position can be up on paper for years and still end in a realised loss if you sell at the wrong time. Equally, a stock you sold at a profit last year has no unrealised figure at all, because you no longer hold it.
 
 ---
 
@@ -72,11 +72,11 @@ Your profit from price movements so far is £100 realised plus £225 unrealised,
 
 Result is the profit or loss Trading 212 reports on each sell, in the currency shown in the `Currency (Result)` column. It is empty on buys, deposits, interest and dividend rows. Add up the Results on your sells and you have your realised trading profit or loss for the period you exported.
 
-A few things worth knowing about it:
+Three things to know about Result:
 
-- **It is Trading 212's own figure.** It is calculated against the average price Trading 212 holds for the position, using your full history with them, not just the months in your export.
+- **It is Trading 212's own figure.** Trading 212 calculates it against the average price it holds for the position, using your full history with them, not just the months in your export.
 - **It covers trading only.** A Trading 212 staff reply on the [community forum](https://community.trading212.com/t/isa-realised-profit-loss-does-it-included-dividend/49797/4) says the realised profit in History reflects trade results and excludes dividends and FX fees. Treat dividends and fees as separate lines.
-- **Trading 212 has not published a formal definition** of every column in the Invest and Stocks ISA export. If a figure matters for something important, check a sale of your own against the app.
+- **Trading 212 has not published a formal definition** of every column in the Invest and Stocks ISA export. If you rely on a figure, check a sale of your own against the app.
 
 If you are not sure where to find the file, the guide on [how to export Trading 212 data](/articles/how-to-export-trading-212-data) walks through it and explains the other columns.
 
@@ -105,7 +105,7 @@ In dollars you are up 10%. In pounds you are down £14.29, about 1.8%. Using Tra
 - **FX impact:** −£14.29 − £71.43 = **−£85.72**
 - **Return:** **−£14.29**
 
-On top of this, Trading 212 charges an [FX fee of 0.15%](https://helpcentre.trading212.com/hc/en-us/articles/360018909758-What-is-the-FX-fee-Invest-Stocks-ISA) when it converts currency to buy or sell an instrument priced in another currency. On the £800 purchase above, that is £1.20 each way. Small per trade, but it adds up if you trade often. Our [Trading 212 fees explained](/articles/trading-212-fees-explained) guide covers the full list.
+On top of this, Trading 212 charges an [FX fee of 0.15%](https://helpcentre.trading212.com/hc/en-us/articles/360018909758-What-is-the-FX-fee-Invest-Stocks-ISA) when it converts currency to buy or sell an instrument priced in another currency. On the £800 purchase above, that is £1.20 each way, which adds up if you trade often. Our [Trading 212 fees explained](/articles/trading-212-fees-explained) guide covers the full list.
 
 ---
 
@@ -148,7 +148,7 @@ Now the three methods:
 - **Time-weighted return:** chain the two periods together and ignore the deposit: 1.20 × 0.90 = 1.08, so **+8.0%**. This is how the investments did. A fund manager is judged this way, because they do not control when money arrives.
 - **Money-weighted return:** the single annual rate that turns £1,000 for a full year plus £5,000 for half a year into £5,580. It works out at roughly **−11.7%**. Most of your money arrived just before the fall, so your personal experience was worse than the investments' performance.
 
-All three are correct. They answer different questions. If a tracker and your spreadsheet disagree, check which method each one uses before assuming one is wrong.
+All three are correct, because they answer different questions. If a tracker and your spreadsheet disagree, check which method each one uses before assuming one is wrong.
 
 ---
 

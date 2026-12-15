@@ -29,7 +29,7 @@ To export your Trading 212 portfolio to CSV, open the **Menu** in your Invest or
 
 The export lives on the History screen: **Menu → History → export icon** (top right). This is the path in [Trading 212's own help centre article on exporting data](https://helpcentre.trading212.com/hc/en-us/articles/360016898917-Can-I-export-the-trading-data-from-my-account), and it is the same in the mobile app and on the web platform.
 
-It is not under Settings. If you go looking in the account settings or profile screens you will not find it. Start from History.
+It is not in the account settings or profile screens, so start from History.
 
 > **Quick check:** if you hold both an Invest account and a Stocks ISA, make sure the account switcher shows the right one before you open History. Each account exports separately.
 
@@ -116,9 +116,9 @@ You can't do it in one file. Each export is capped at 12 months, so you run one 
 | 4 | 1 Mar 2025 | 28 Feb 2026 |
 | 5 | 1 Mar 2026 | 17 Nov 2026 |
 
-That is five files, each no longer than 12 months, with no gaps between them. Calendar years (1 January to 31 December) work just as well and are easier to remember. What matters is that the ranges touch end to end.
+No file covers more than 12 months, and there are no gaps between them. Calendar years (1 January to 31 December) work just as well and are easier to remember, as long as the ranges touch end to end.
 
-You can then upload all the files to Vizvest together. It merges them into one history and removes any rows that appear in two files, so a small overlap between ranges does no harm. A gap is the real problem.
+You can then upload all the files to Vizvest together. It merges them into one history and removes any rows that appear in two files, so a small overlap between ranges does no harm, but a gap does.
 
 > **Why full history matters:** if your oldest buys are missing, any [profit and loss](/articles/trading-212-profit-and-loss-explained) figures built from the file will be off. Vizvest warns you when it sees sells with no matching buys, which usually means the export window was too short.
 
@@ -126,7 +126,7 @@ You can then upload all the files to Vizvest together. It merges them into one h
 
 ## What does each column in the Trading 212 CSV mean?
 
-Each row is one event (a trade, dividend, deposit and so on), and each column describes one part of it. The core columns are below. Vizvest reads every one of these.
+Each row is one event (a trade, dividend, deposit and so on), and each column describes one part of it. Vizvest reads all of the core columns below.
 
 | Column | What it means |
 |---|---|
@@ -169,7 +169,7 @@ The columns that matter most for analysis are **Action**, **Time**, **Ticker**, 
 
 ## Why does my Trading 212 export look wrong?
 
-Most problems come from a missing data type, a short date range or how the file was opened. Here are the common ones.
+Most problems come from a missing data type, a short date range or how the file was opened.
 
 ### Why are my dividends missing?
 
