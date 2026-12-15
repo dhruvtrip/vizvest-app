@@ -2,7 +2,7 @@
 title: "Trading 212 Trading History: How to Analyse Your Trades"
 description: "Find your Trading 212 trading history, download it as CSV and analyse your trades: win rate, trading frequency, holding periods and results by stock."
 date: "2026-11-24"
-lastModified: "2026-12-12"
+lastModified: "2026-12-15"
 author: "TRIP"
 tags: ["trading-212", "trading-history", "win-rate", "analytics"]
 published: true
@@ -21,7 +21,7 @@ faqs:
     answer: "Yes, but you need several files because each export covers at most 12 months. Export consecutive periods with no gaps, then combine them in a spreadsheet or upload them all to Vizvest, which merges them and removes duplicate rows."
 ---
 
-Your Trading 212 trading history lives under **Menu → History**, but the app shows it as a list of events, not as analysis. To review your trades properly, export the history as a CSV (up to 12 months per file) and look at five things: how often you trade, your win rate, how long you hold, whether you overtrade, and which positions made or lost money.
+Your Trading 212 trading history lives under **Menu → History**, but the app shows it as a list of events, not as analysis. To review your trades properly, export the history as a CSV (up to 12 months per file) and look at six things: how often you trade, your win rate, how long you hold, whether you overtrade, what you buy and when, and which positions made or lost money.
 
 ---
 
@@ -72,21 +72,21 @@ The columns that matter most for a trade review are `Action` (for example `Marke
 
 ## What should you look for when you analyse your trades?
 
-Look at behaviour first and results second. Five measures cover most of it: trading frequency, win rate, holding periods, signs of overtrading and your buying patterns, then the realised result on each position.
+Look at behaviour first and results second. Six measures cover most of it: trading frequency, win rate, holding periods, signs of overtrading, your buying patterns and the realised result on each position.
 
 ### Trading frequency
 
 Count your buys and sells per month. A steady pattern (say, one or two buys a month into the same funds) usually means you're following a plan. Sudden spikes are worth a closer look: what happened that month, and did those trades work out?
 
-Also look at **trades per active day**: on the days you trade, how many orders do you place? Several orders in a day can be a planned rebalance, or it can be reacting to every price move.
+Also look at **trades per active day**: on the days you trade, how many orders do you place? Several orders in a day can be a planned rebalance, or a reaction to every price move.
 
 ### Win rate
 
-Your win rate is the share of your sells that closed at a profit. It's covered in its own section below, because how you define it matters.
+Your win rate is the share of your sells that closed at a profit. How you define it changes the number, so it has its own section below.
 
 ### Holding periods
 
-The holding period is the time between buying a stock and selling it. For each closed position, compare the date of the first buy with the date of the last sell. Then compare holding periods with results: do your quick in-and-out trades do better or worse than the positions you hold for months? Your own numbers are the only ones that matter here.
+The holding period is the time between buying a stock and selling it. For each closed position, compare the date of the first buy with the date of the last sell. Then compare holding periods with results: do your quick in-and-out trades do better or worse than the positions you hold for months?
 
 Trading 212 uses a [weighted average price](https://helpcentre.trading212.com/hc/en-us/articles/28015150741149-What-is-weighted-average-in-financial-instrument-trading) for your holdings, so it doesn't track which individual lot you sold. Measuring from first buy to final sell is a simple, consistent way round that.
 
@@ -105,7 +105,7 @@ Look at what you buy and when. Are most buys regular, similar-sized amounts, or 
 
 ### Realised result by position
 
-Add up the `Result` column on sell rows for each ticker. This shows which stocks have actually made or lost you money after you sold. One or two positions often account for most of the total, in either direction. That's where your review should focus.
+Add up the `Result` column on sell rows for each ticker. This shows which stocks have actually made or lost you money after you sold. One or two positions often account for most of the total, in either direction, so start your review with those.
 
 Result is Trading 212's own profit or loss figure for each sale, worked out against your average price. It only covers trading: dividends and fees are separate lines in your export.
 
@@ -115,7 +115,7 @@ Trading 212 doesn't show a win rate, so you calculate it yourself: **win rate = 
 
 Three details change the number, so decide on them and stay consistent:
 
-1. **Each sell counts once.** If you sell a position in three parts, that's three sells. A position you trim often counts more than one you sell in one go.
+1. **Each sell counts once.** If you sell a position in three parts, that's three sells. A position you sell off in stages counts more often than one you sell in one go.
 2. **Break-even sells.** A sell with a Result of exactly zero isn't a win. Counting it in the total (as above) lowers your win rate slightly. Leaving it out raises it.
 3. **Only closed trades.** Open positions that are up or down on paper aren't included. Your win rate can look good while you sit on large unrealised losses.
 
@@ -124,7 +124,7 @@ Win rate on its own says nothing about money. Always put it next to your **avera
 - Average win = total of positive Results ÷ number of winning sells
 - Average loss = total of negative Results ÷ number of losing sells
 
-The win rate you need to break even is: average loss ÷ (average win + average loss). The worked example below shows why this matters.
+The win rate you need to break even is: average loss ÷ (average win + average loss).
 
 ## Worked example: reviewing a year of trades
 
@@ -164,13 +164,13 @@ Three things stand out:
 2. **Stock A is the most traded and the biggest loser.** Eighteen trades in one stock is a sign of reacting to news rather than following a plan.
 3. **Frequency clusters.** Sorting by date, Sam finds 15 trades in March, 9 of them in one week after a sharp market fall. Most of those sells were losses.
 
-The ETF has no Result yet, because nothing was sold. Separately, Stock A's 18 round trips in a US share also added up in FX fees, which sit in the `Currency conversion fee` column rather than in Result.
+The ETF has no Result yet, because nothing was sold. Separately, Stock A's 18 trades in a US share also added up in FX fees, which sit in the `Currency conversion fee` column rather than in Result.
 
 The takeaway for Sam's next quarter: fewer trades in Stocks A and C, a rule for when to cut a loss, and no trading in the week after a big market move.
 
 ## How does Vizvest help you analyse your Trading 212 trades?
 
-Vizvest turns the same CSV into the figures above without a spreadsheet. You can [upload your Trading 212 export to Vizvest](/dashboard) for free, with no account. It runs in your browser, the file is never uploaded or stored, and it's cleared when you refresh.
+Vizvest works out most of the figures above from the same CSV, without a spreadsheet. You can [upload your Trading 212 export to Vizvest](/dashboard) for free, with no account. It runs in your browser, the file is never uploaded or stored, and it's cleared when you refresh.
 
 You can drop in several exports at once. Vizvest merges them and removes duplicate rows, and it warns you if the history looks partial (sells with no matching buys), which usually means an export window was too short.
 

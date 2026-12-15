@@ -58,6 +58,9 @@ Word count is not a ranking factor; coverage is. Flag a guide when:
 
 ## AI-phrasing cleanup (edit the owner's own drafts only)
 
+Run the `humanizer` skill (`.claude/skills/humanizer/SKILL.md`) on every guide before it is published and after any rewrite; it is the full method. The list below is the quick check.
+
+
 - Replace stock phrases: "delve into", "in today's fast-paced world", "it's worth noting", "navigate the complexities", "unlock", "seamless", "robust", "a testament to", "game-changer", "in conclusion".
 - Cut throat-clearing openings and summary closings that repeat the body.
 - Replace vague claims ("many investors") with a sourced fact or remove them.

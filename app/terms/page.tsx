@@ -9,7 +9,7 @@ import { pageMetadata } from '@/lib/metadata'
 export const metadata: Metadata = pageMetadata({
   title: 'Terms of Use and Disclaimer | Vizvest',
   description:
-    'Vizvest is for information only and is not financial or tax advice. Its figures can contain errors, so check them and consult a qualified tax adviser.',
+    'Vizvest is for information only and is not financial or tax advice. Why it works only from your file, and the terms for using it.',
   path: '/terms',
 })
 
@@ -26,7 +26,7 @@ export default function TermsPage() {
             <h1 className="text-[2rem] font-light leading-[2.375rem] tracking-[-0.035em] text-foreground sm:text-[2.5rem] sm:leading-[2.875rem] lg:text-5xl lg:leading-[3.375rem]">
               Terms of use and disclaimer
             </h1>
-            <p className="figure mt-4 text-sm font-normal text-muted-foreground">Last updated November 2026</p>
+            <p className="figure mt-4 text-sm font-normal text-muted-foreground">Last updated December 2026</p>
           </header>
 
           <Card className="mt-10 p-6 sm:p-8">
@@ -42,8 +42,8 @@ export default function TermsPage() {
               <li className="flex items-start gap-3">
                 <Check size={16} className="mt-1 shrink-0 text-foreground" />
                 <span>
-                  The figures can be wrong. Vizvest is software and can have bugs, so check anything that matters
-                  against your official Trading&nbsp;212 statements.
+                  Your file is processed on your device and never sent to a server. Vizvest works only from what your
+                  export contains, so your Trading&nbsp;212 statements remain the official record.
                 </span>
               </li>
               <li className="flex items-start gap-3">
@@ -74,23 +74,28 @@ export default function TermsPage() {
             </p>
           </section>
 
-          <section aria-labelledby="accuracy" className={section}>
-            <h2 id="accuracy" className={prose.h2}>
-              Accuracy of the figures
+          <section aria-labelledby="privacy-first" className={section}>
+            <h2 id="privacy-first" className={prose.h2}>
+              Privacy first, and what that means for the figures
             </h2>
             <p className={prose.p}>
-              Everything Vizvest shows is worked out from the CSV files you upload. The results can be incomplete or
-              wrong, for example because:
+              Vizvest is built so that your financial data never leaves your device. The CSV files you upload are
+              read by code running in your browser. They are not sent to our servers or to any outside service, and
+              Vizvest does not connect to Trading&nbsp;212 or any other data provider.
+            </p>
+            <p className={prose.p}>
+              Because nothing leaves your device, everything Vizvest shows is worked out from your files alone, so:
             </p>
             <ul className={prose.ul}>
-              <li className={prose.li}>the software has bugs or makes calculations that do not match yours;</li>
-              <li className={prose.li}>your export covers only part of your history, or files overlap or are missing;</li>
-              <li className={prose.li}>Trading&nbsp;212 changes the format or meaning of its export;</li>
-              <li className={prose.li}>currency conversion uses the rates in your file, which may differ from other sources.</li>
+              <li className={prose.li}>it has no live prices, so it does not show what your holdings are worth today;</li>
+              <li className={prose.li}>currency amounts use the rates recorded in your file, which may differ from other sources;</li>
+              <li className={prose.li}>it cannot fill in history your export leaves out, such as an earlier period or a missing file;</li>
+              <li className={prose.li}>it relies on Trading&nbsp;212&apos;s export format, which Trading&nbsp;212 can change.</li>
             </ul>
             <p className={prose.p}>
-              Your Trading&nbsp;212 account and its official statements are the authoritative record. Always check
-              Vizvest&apos;s figures against them before relying on them for any purpose.
+              Like any software, Vizvest can also contain mistakes. Your Trading&nbsp;212 account and its official
+              statements are the authoritative record, so check anything that matters against them before you rely
+              on it.
             </p>
           </section>
 

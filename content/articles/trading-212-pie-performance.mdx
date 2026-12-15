@@ -53,7 +53,7 @@ The **Rate of return** is a money-weighted rate of return (MWRR). Trading 212 sa
 | Return | £ | How much you have made or lost, including sold shares and dividends |
 | Rate of return (MWRR) | % | How well your money did, given when you put it in |
 
-What Trading 212 doesn't spell out in detail is worth checking for yourself:
+Trading 212 doesn't spell out these cases in detail, so check them yourself:
 
 - **Dividends taken as cash.** If you switch auto reinvest off, dividends leave the pie for your free funds. Check whether your pie's Return still counts those payments.
 - **The same stock in two places.** If you hold a ticker in a pie and outside it, or in two pies, check whether the pie's figure and the holding's own figure agree. Users regularly report differences between pie and instrument views.
@@ -63,7 +63,7 @@ What Trading 212 doesn't spell out in detail is worth checking for yourself:
 
 ## Why can the pie return percentage mislead with regular deposits?
 
-Because a simple percentage treats every pound as if it was invested for the whole period. With AutoInvest, most of your money arrived recently, so it had less time to grow. A money-weighted return fixes this, but it can still look worse or better than the pie's holdings because it reflects your timing, not just theirs.
+A simple percentage misleads because it treats every pound as if it had been invested for the whole period. With AutoInvest, most of your money arrived recently, so it had less time to grow. A money-weighted return fixes this, but it can still look worse or better than the pie's holdings because it reflects your timing, not just theirs.
 
 There are three ways to put a percentage on a pie:
 
@@ -90,7 +90,7 @@ What this shows:
 - **Investor B** did nothing wrong. The pie grew 10%, but on average only about £3,250 was invested over the year, so £320 looks like 5.3% of £6,000. The money-weighted figure correctly shows about 10% a year.
 - **Investor C** owned holdings that rose 8%, yet lost money, because most of the cash went in at the peak. Here the money-weighted return is the honest number for C's experience, and the simple and time-weighted figures each tell a different story.
 
-So when your pie's Rate of return and its Return in pounds seem to disagree, timing is usually the reason. Neither number is wrong. They answer different questions.
+When your pie's Rate of return and its Return in pounds seem to disagree, timing is usually the reason. Neither number is wrong: they answer different questions.
 
 ---
 
@@ -103,20 +103,20 @@ Dividends from pie holdings are paid into the pie and reinvested by default. Tra
 - **Reinvestment follows the pie's targets.** The cash is spread across slices according to your target weights, not put back into the stock that paid it.
 - **The pie that receives it** depends on where the shares were held on the ex-dividend date.
 
-For tracking, this matters in two ways. Reinvested dividends show up as extra buys in your history, which inflates "amount invested" if you just add up buys. And dividends are paid net of any withholding tax, so the amount reinvested is the net figure in the `Total` column, not the gross dividend. Our [Trading 212 dividend tracker guide](/articles/trading-212-dividend-tracker) covers tracking the income itself.
+When you track a pie, reinvested dividends show up as extra buys in your history, which inflates "amount invested" if you just add up buys. Dividends are also paid net of any withholding tax, so the amount reinvested is the net figure in the `Total` column, not the gross dividend. Our [Trading 212 dividend tracker guide](/articles/trading-212-dividend-tracker) covers tracking the income itself.
 
 ---
 
 ## How do pie trades appear in the Trading 212 CSV?
 
-As ordinary order rows. Pie buys and sells use the same `Market buy` and `Market sell` style actions as manual trades, and there is no column in the history export that names the pie. A few things to know:
+Pie trades appear in the CSV as ordinary order rows. Pie buys and sells use the same `Market buy` and `Market sell` style actions as manual trades, and there is no column in the history export that names the pie.
 
 - **Each slice is its own row.** One AutoInvest run into a 10-slice pie typically produces a cluster of buy rows with the same timestamp, usually for fractional share amounts.
 - **The Notes column** is sometimes filled in. Open your own export and check whether pie orders carry anything there, but don't rely on it to separate pies.
 - **Dividends** appear as `Dividend` rows per ticker, with the tax withheld in the `Withholding tax` column, whether or not the shares sit in a pie.
 - **Deposits** are account-level rows. Money paid in for AutoInvest appears as a deposit, then as the buys it funded.
 
-The upshot: from the export alone you can rebuild a pie's history by ticker, but only if each of its tickers is held in that pie and nowhere else. If you hold the same ETF in two pies, the CSV can't tell them apart. See [how to export your Trading 212 data](/articles/how-to-export-trading-212-data) for the export steps and column list.
+From the export alone, you can rebuild a pie's history by ticker, but only if each of its tickers is held in that pie and nowhere else. If you hold the same ETF in two pies, the CSV can't tell them apart. See [how to export your Trading 212 data](/articles/how-to-export-trading-212-data) for the export steps and column list.
 
 ---
 
@@ -134,7 +134,7 @@ You can work out a pie's total return and money-weighted return yourself with th
 8. **Calculate the money-weighted return.** List each buy as a negative amount on its date, each sell and dividend as a positive amount on its date, and today's value as a positive amount on today's date. Use `XIRR` in Excel or Google Sheets.
 9. **Compare with the app.** If your figure differs from the pie's Return, check for shared tickers, dividends paid out as cash, and Pie cash you left out.
 
-Vizvest doesn't fetch live prices, so it won't show the pie's current value or unrealised gain. That's why step 6 uses the app. What it does give you is a clean, merged, single-currency history of every slice, including dividends net of withholding tax, without your data leaving the browser.
+Vizvest doesn't fetch live prices, so it won't show the pie's current value or unrealised gain, which is why step 6 uses the app. It does give you a merged, single-currency history of every slice, including dividends net of withholding tax, without your data leaving the browser.
 
 | Cash flow | Sign in XIRR | Where it comes from |
 |---|---|---|

@@ -10,7 +10,7 @@ export const metadata: Metadata = pageMetadata({
   title: 'About Vizvest: An Independent Trading 212 Portfolio Analyser',
   socialTitle: 'About Vizvest',
   description:
-    'Who makes Vizvest, why it exists, how it keeps your Trading 212 data on your device, and how our guides are researched, sourced and kept up to date.',
+    'Why I built Vizvest, why your Trading 212 data never leaves your device, and how the guides are researched and kept up to date.',
   path: '/about',
 })
 
@@ -59,64 +59,72 @@ export default function AboutPage() {
               About Vizvest
             </h1>
             <p className="text-lead mt-6">
-              Vizvest is a free portfolio analyser for Trading&nbsp;212. It turns the CSV you export from your account
-              into a dashboard of realised profit, dividends, fees and trading activity, and it does all of that in
-              your browser.
+              Vizvest is a free portfolio analyser for Trading&nbsp;212. Drop in the CSV you export from your
+              account and you get your realised profit, dividends, fees and trading activity on one dashboard,
+              worked out entirely in your browser.
             </p>
           </header>
 
           <section aria-labelledby="why" className={section}>
             <h2 id="why" className={prose.h2}>
-              Why it exists
+              Why I built it
             </h2>
             <p className={prose.p}>
-              Vizvest started because its founder, TRIP, invests with Trading&nbsp;212 and could not see the full
-              picture of their own portfolio. The app is good for buying and selling, but it does not add up your
-              dividends over time, total the currency fees you have paid, or show how your trading habits shape your
-              returns.
+              I&apos;m TRIP, and I invest with Trading&nbsp;212. I wanted a proper look back at my own account: how
+              much I&apos;d earned in dividends since I started, what I&apos;d paid in currency conversion fees, and
+              which trades had actually made me money.
             </p>
             <p className={prose.p}>
-              Every Trading&nbsp;212 account can export its history as a CSV, and that file holds the answers. Vizvest
-              reads it and lays out the views the platform does not have.
+              All of that is in the CSV that every Trading&nbsp;212 account can export. It&apos;s just hard to read
+              as a spreadsheet, so I built Vizvest to read it for me.
             </p>
           </section>
 
-          <section aria-labelledby="how" className={section}>
-            <h2 id="how" className={prose.h2}>
-              How it handles your data
+          <section aria-labelledby="privacy" className={section}>
+            <h2 id="privacy" className={prose.h2}>
+              Privacy comes first
             </h2>
             <p className={prose.p}>
-              The CSV is parsed and analysed by JavaScript running on your device. It is never uploaded, there is no
-              account, and refreshing the page clears everything. Vizvest does not connect to Trading&nbsp;212 and
-              never asks for a login. The{' '}
+              A file of every trade you&apos;ve made says a lot about you. I didn&apos;t want it sitting on anyone&apos;s
+              server, mine included, so Vizvest never sends it to one. Your CSV is read by code running on your
+              device, and your trades, holdings and figures stay there. There&apos;s no account, no database and no
+              Trading&nbsp;212 login, and refreshing the page clears everything.
+            </p>
+            <p className={prose.p}>
+              Keeping everything on your device means Vizvest only knows what&apos;s in your file. It has no live
+              prices, so it can&apos;t show what your holdings are worth today. For something this personal, I think
+              that&apos;s worth it.
+            </p>
+            <p className={prose.p}>
+              The only thing collected is anonymous usage analytics, and only if you agree to it. The{' '}
               <Link href="/privacy" className={prose.link}>
                 privacy policy
               </Link>{' '}
-              covers the small amount of anonymous analytics we collect, and only with your consent.
+              has the details.
             </p>
           </section>
 
           <section aria-labelledby="guides" className={section}>
             <h2 id="guides" className={prose.h2}>
-              How our guides are written
+              How I write the guides
             </h2>
             <ul className={prose.ul}>
               <li className={prose.li}>
-                Facts about how Trading&nbsp;212 works, including its fees and export format, are checked against
-                Trading&nbsp;212&apos;s own website and help centre, and we link to those sources in the text.
+                Facts about Trading&nbsp;212, such as its fees and export format, come from Trading&nbsp;212&apos;s own
+                website and help centre, and I link to them in the text.
               </li>
               <li className={prose.li}>
-                Each guide shows when it was published and when it was last updated, and we revisit guides when
-                Trading&nbsp;212 changes how something works.
+                Every guide shows when it was published and last updated. When Trading&nbsp;212 changes how something
+                works, I update the guide.
               </li>
               <li className={prose.li}>
-                We do not write about tax. For anything tax-related, consult a qualified tax adviser.
+                I don&apos;t write about tax. For anything tax-related, speak to a qualified tax adviser.
               </li>
               <li className={prose.li}>
-                Worked examples use made-up numbers and say so. We do not invent statistics or quotes.
+                Worked examples use made-up numbers and say so. I don&apos;t invent statistics or quotes.
               </li>
               <li className={prose.li}>
-                Guides are general information, not financial or tax advice. See the{' '}
+                The guides are general information, not financial or tax advice. See the{' '}
                 <Link href="/terms" className={prose.link}>
                   terms of use
                 </Link>
@@ -130,9 +138,9 @@ export default function AboutPage() {
               Independent of Trading 212
             </h2>
             <p className={prose.p}>
-              Vizvest is an independent project. It is not affiliated with, endorsed by or sponsored by
-              Trading&nbsp;212. &ldquo;Trading&nbsp;212&rdquo; is a trademark of its owner and is used here only to
-              describe the export files Vizvest reads.
+              Vizvest is my own independent project. It isn&apos;t affiliated with, endorsed by or sponsored by
+              Trading&nbsp;212. &ldquo;Trading&nbsp;212&rdquo; is a trademark of its owner, and I use the name only
+              to describe the export files Vizvest reads.
             </p>
           </section>
 

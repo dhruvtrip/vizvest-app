@@ -580,8 +580,7 @@ export function CSVUpload({ onDataParsed, isHidden = false, className }: CSVUplo
         Your file is read in your browser and never uploaded
       </p>
       <p className="mx-auto mt-2 max-w-md text-balance text-center text-xs text-muted-foreground">
-        For information only, not financial or tax advice. Figures may contain errors, so check them against your
-        Trading&nbsp;212 statements.{' '}
+        Not financial or tax advice.{' '}
         <Link href="/terms" className="underline decoration-muted-foreground/40 underline-offset-2 transition-colors duration-150 ease-ui hover:text-foreground">
           Terms
         </Link>
