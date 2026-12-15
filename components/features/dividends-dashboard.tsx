@@ -32,6 +32,7 @@ import {
   type StockDividends
 } from '@/lib/portfolio/metrics/dividends'
 import { useDashboardStore } from '@/stores/useDashboardStore'
+import { describeCapitalReturned } from '@/lib/data-notes'
 import {
   AreaTrend,
   BarRows,
@@ -115,16 +116,18 @@ export function DividendsDashboard({ className }: DividendsDashboardProps) {
 
   return (
     <DashboardPage className={className}>
-      {portfolio && summary && summary.paymentCount > 0 ? (
+      {portfolio && summary && summary.payments.length > 0 ? (
         <DividendsView summary={summary} baseCurrency={portfolio.baseCurrency} />
       ) : (
-        <NoDividends />
+        <NoDividends
+          capitalNote={portfolio && summary ? describeCapitalReturned(summary.capitalReturns.total, portfolio.baseCurrency) : ''}
+        />
       )}
     </DashboardPage>
   )
 }
 
-function NoDividends() {
+function NoDividends({ capitalNote }: { capitalNote: string }) {
   return (
     <>
       <PageHeader title="Dividends" description="Dividend income from the stocks in your file." />
@@ -135,6 +138,7 @@ function NoDividends() {
           None of the transactions are dividend payments. Upload an export that covers a period when your
           holdings paid out to see your income here.
         </p>
+        {capitalNote && <TileNote className="mt-3 max-w-sm">{capitalNote}</TileNote>}
       </Tile>
     </>
   )
@@ -190,6 +194,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
   // Payments are oldest first, so the last one is the most recent.
   const lastPaymentDay = payments[payments.length - 1].day
   const meterTitle = baseCurrency === 'EUR' ? 'Where each euro went' : 'Net income and tax'
+  const capitalNote = describeCapitalReturned(summary.capitalReturns.total, baseCurrency)
 
   return (
     <>
@@ -233,6 +238,7 @@ function DividendsView({ summary, baseCurrency }: DividendsViewProps) {
             className="min-[380px]:max-md:col-span-2"
           />
         </div>
+        {capitalNote && <TileNote className="mt-3">{capitalNote}</TileNote>}
       </Region>
 
       <Region label="Income" id="dividends-income">

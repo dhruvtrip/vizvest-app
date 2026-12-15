@@ -1,5 +1,5 @@
 import type { FeeEntry, NormalizedTransaction, Trading212Transaction } from '@/types/trading212'
-import { classifyAction } from '@/lib/transaction-utils'
+import { classifyAction, type TransactionKind } from '@/lib/transaction-utils'
 import { knownSecurityForIsin } from './known-splits'
 import { parseTimestamp } from './time'
 
@@ -38,8 +38,8 @@ export function getCurrencySummary(transactions: Trading212Transaction[]): Recor
   return summary
 }
 
-/** The row's fee columns. Rows built without the CSV parser fall back to the conversion fee field. */
-export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
+/** The row's own fee columns. Rows built without the CSV parser fall back to the conversion fee field. */
+function feeColumnsOf(transaction: Trading212Transaction): FeeEntry[] {
   if (transaction.fees) return transaction.fees
   const fee = transaction['Currency conversion fee']
   if (typeof fee !== 'number' || fee === 0) return []
@@ -48,6 +48,55 @@ export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
     amount: Math.abs(fee),
     currency: upper(transaction['Currency (Currency conversion fee)'])
   }]
+}
+
+/** Fee line of the fees read from `Currency conversion` rows (cash converted between the account's currencies). */
+export const CONVERSION_FEE_NAME = 'Currency conversion fee (cash conversions)'
+
+/**
+ * The largest fee, as a share of the amount received, that a conversion row's
+ * Total is read as. Trading 212 charges 0.15% on conversions; the margin
+ * leaves room for rounding to the cent on small amounts, and rules out a Total
+ * that is the amount converted rather than the fee.
+ */
+export const CONVERSION_FEE_MAX_SHARE = 0.01
+
+/**
+ * The fee a `Currency conversion` row states in its Total, or null when the
+ * row does not prove that is what its Total is. Trading 212 does not document
+ * these rows; exports examined so far put the fee in Total, in the currency
+ * converted to, next to `Currency conversion from amount` and `… to amount`.
+ * Read only when both amounts are there, Total is in the currency converted
+ * to, and it is no more than `CONVERSION_FEE_MAX_SHARE` of the amount received.
+ * A row with fee columns of its own is read from those instead (`feesOf`).
+ */
+export function conversionFeeFromTotal(transaction: Trading212Transaction): FeeEntry | null {
+  if (classifyAction(transaction.Action) !== 'conversion' || feeColumnsOf(transaction).length > 0) return null
+  const from = transaction['Currency conversion from amount']
+  const to = transaction['Currency conversion to amount']
+  const toCurrency = upper(transaction['Currency (Currency conversion to amount)'])
+  const total = typeof transaction.Total === 'number' ? Math.abs(transaction.Total) : NaN
+  if (typeof from !== 'number' || typeof to !== 'number' || to === 0 || !toCurrency) return null
+  if (upper(transaction['Currency (Total)']) !== toCurrency || !(total <= Math.abs(to) * CONVERSION_FEE_MAX_SHARE * (1 + 1e-9))) {
+    return null
+  }
+  return { name: CONVERSION_FEE_NAME, amount: total, currency: toCurrency }
+}
+
+/** True when the fee of a `Currency conversion` row is known: from its fee columns, or from its Total. */
+export function conversionFeeKnown(transaction: Trading212Transaction): boolean {
+  return feeColumnsOf(transaction).length > 0 || conversionFeeFromTotal(transaction) !== null
+}
+
+/**
+ * The row's fees: its fee columns, or for a `Currency conversion` row without
+ * any, the fee its Total states (`conversionFeeFromTotal`).
+ */
+export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
+  const columns = feeColumnsOf(transaction)
+  if (columns.length > 0) return columns
+  const fromTotal = conversionFeeFromTotal(transaction)
+  return fromTotal && fromTotal.amount > 0 ? [fromTotal] : []
 }
 
 /**
@@ -59,13 +108,16 @@ export function feesOf(transaction: Trading212Transaction): FeeEntry[] {
  * the net amount received in base currency (`Total`) over the net amount in
  * the share's currency (`shares × price`). Returns null when the row does not
  * hold enough to do that.
+ *
+ * A row with a negative Total takes back an earlier payment, and the tax with
+ * it: its tax is negative.
  */
 export function withholdingTaxInBase(transaction: Trading212Transaction, baseCurrency: string): number | null {
   const tax = transaction['Withholding tax']
   if (typeof tax !== 'number' || tax === 0) return 0
 
   const taxCurrency = upper(transaction['Currency (Withholding tax)'])
-  if (taxCurrency === '' || taxCurrency === baseCurrency) return Math.abs(tax)
+  if (taxCurrency === '' || taxCurrency === baseCurrency) return transaction.Total < 0 ? -Math.abs(tax) : Math.abs(tax)
 
   const shares = transaction['No. of shares']
   const price = transaction['Price / share']
@@ -91,6 +143,30 @@ function positionIdOf(transaction: Trading212Transaction): string | null {
   return ticker ? `ticker:${ticker}` : null
 }
 
+/** Kinds of row that belong to a company. */
+const POSITION_KINDS: ReadonlySet<TransactionKind> = new Set([
+  'buy', 'sell', 'dividend', 'split-close', 'split-open', 'split-single', 'shares-in', 'shares-out'
+])
+
+/**
+ * What a row is, from its action and, where the action alone does not say,
+ * its figures.
+ * - A sell at price 0 for a total of 0 is not a sale: Trading 212 exports the
+ *   shares given up in a takeover paid in shares that way. It is `shares-out`.
+ * - A share movement (`shares-in`, `shares-out`) that names no company or no
+ *   positive number of shares cannot be used, and is `other`: a cash transfer
+ *   between accounts, say.
+ */
+export function kindOf(transaction: Trading212Transaction): TransactionKind {
+  const kind = classifyAction(transaction.Action)
+  const shares = transaction['No. of shares']
+  if (kind === 'sell' && transaction['Price / share'] === 0 && transaction.Total === 0) return 'shares-out'
+  if (kind === 'shares-in' || kind === 'shares-out') {
+    if (!positionIdOf(transaction) || typeof shares !== 'number' || !(shares > 0)) return 'other'
+  }
+  return kind
+}
+
 /**
  * Classifies every row and expresses it in the base currency.
  * Rows in another account currency are kept but flagged, and count for nothing
@@ -101,7 +177,7 @@ export function normalizeTransactions(
   baseCurrency: string
 ): NormalizedTransaction[] {
   return transactions.map((transaction) => {
-    const kind = classifyAction(transaction.Action)
+    const kind = kindOf(transaction)
     const rowCurrency = upper(transaction['Currency (Total)'])
     const inBaseCurrency = rowCurrency === baseCurrency
     const shares = transaction['No. of shares']
@@ -118,9 +194,7 @@ export function normalizeTransactions(
       detectedBaseCurrency: baseCurrency,
       inBaseCurrency,
       totalInBaseCurrency: inBaseCurrency && typeof transaction.Total === 'number' ? transaction.Total : 0,
-      positionId: kind === 'buy' || kind === 'sell' || kind === 'dividend' || kind === 'split-close' || kind === 'split-open'
-        ? positionIdOf(transaction)
-        : null,
+      positionId: POSITION_KINDS.has(kind) ? positionIdOf(transaction) : null,
       feesInBaseCurrency,
       withholdingTaxInBaseCurrency: kind === 'dividend' ? withholdingTaxInBase(transaction, baseCurrency) : 0,
       adjustedShares: typeof shares === 'number' ? shares : 0

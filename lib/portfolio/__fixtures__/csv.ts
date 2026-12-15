@@ -241,3 +241,68 @@ export function position(portfolio: Portfolio, positionId: string): Position {
 
 export const ACME = { isin: 'XX0000000001', ticker: 'ACME', name: 'Acme Corp' }
 export const GLOBEX = { isin: 'XX0000000002', ticker: 'GLBX', name: 'Globex' }
+
+/** The columns a `Currency conversion` row fills besides `Total`, as seen in exports. */
+export const CONVERSION_COLUMNS = [
+  'Currency conversion from amount',
+  'Currency (Currency conversion from amount)',
+  'Currency conversion to amount',
+  'Currency (Currency conversion to amount)'
+]
+
+/** `FULL_HEADER` with the conversion columns. */
+export const CONVERSION_HEADER = [...FULL_HEADER, ...CONVERSION_COLUMNS]
+
+/**
+ * A `Currency conversion` row: `from` converted into `to`, the fee charged
+ * stated in `Total` in the currency converted to. Override any column with `extra`.
+ */
+export function conversion(time: string, from: [number, string], to: [number, string], fee: number, extra: Row = {}): Row {
+  return {
+    Action: 'Currency conversion',
+    Time: time,
+    ID: id(),
+    Total: fee,
+    'Currency (Total)': to[1],
+    'Currency conversion from amount': from[0],
+    'Currency (Currency conversion from amount)': from[1],
+    'Currency conversion to amount': to[0],
+    'Currency (Currency conversion to amount)': to[1],
+    ...extra
+  }
+}
+
+/**
+ * A row that moves shares without a trade: `Stock distribution`, `Spin off`,
+ * `Transfer in`, `Transfer out`, … How Trading 212 fills price, currency and
+ * total on these rows is not known, so they are left empty unless `extra`
+ * sets them.
+ */
+export function shareMovement(action: string, time: string, security: Security, shares: number, extra: Row = {}): Row {
+  return {
+    Action: action,
+    Time: time,
+    ISIN: security.isin,
+    Ticker: security.ticker,
+    Name: security.name,
+    ID: id(),
+    'No. of shares': shares,
+    ...extra
+  }
+}
+
+/** The shares given up in a takeover paid in shares: a sell at price 0 for a total of 0, with no Result. */
+export function takeover(time: string, security: Security, shares: number, options: TradeOptions = {}): Row {
+  return sell(time, security, shares, 0, '', options)
+}
+
+/**
+ * The single `Stock split` row of older exports. `No. of shares` most likely
+ * states the shares the split added (negative for a consolidation).
+ */
+export function singleSplitRow(time: string, security: Security, shares: number, extra: Row = {}): Row {
+  return shareMovement('Stock split', time, security, shares, extra)
+}
+
+export const APPLE = { isin: 'US0378331005', ticker: 'AAPL', name: 'Apple', currency: 'USD' }
+export const NVIDIA = { isin: 'US67066G1040', ticker: 'NVDA', name: 'NVIDIA', currency: 'USD' }

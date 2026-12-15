@@ -6,6 +6,7 @@ import { KpiTile } from '@/components/charts'
 import { PageHeader, Region, kpiGrid } from '@/components/features/dashboard-layout'
 import { useDashboardStore } from '@/stores/useDashboardStore'
 import { formatCurrency, formatSignedCurrency } from '@/lib/format'
+import { describeCapitalReturned } from '@/lib/data-notes'
 import { calculateOverview, type OverviewMetrics } from '@/lib/portfolio/metrics/overview'
 
 interface PortfolioMetricsProps {
@@ -59,8 +60,14 @@ function buildTiles(metrics: OverviewMetrics): MetricData[] {
     {
       label: 'Dividends',
       value: metrics.dividendsNet,
-      sub: 'Received after tax',
-      hint: 'Dividends paid into your account in this export, after tax withheld at source.'
+      sub:
+        metrics.capitalReturns.total !== 0
+          ? `After tax, ${formatCurrency(metrics.capitalReturns.total, metrics.baseCurrency)} capital excluded`
+          : 'Received after tax',
+      hint: [
+        'Dividend income paid into your account in this export, after tax withheld at source.',
+        describeCapitalReturned(metrics.capitalReturns.total, metrics.baseCurrency)
+      ].filter(Boolean).join(' ')
     },
     {
       label: 'Fees and taxes',

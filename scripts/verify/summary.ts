@@ -64,9 +64,12 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
           sellCount: p.sellCount,
           netCashFlow: p.netCashFlow,
           netShareFlow: p.netShareFlow,
+          sharesReceived: p.sharesReceived,
+          sharesGivenUp: p.sharesGivenUp,
           realizedResult: p.realizedResult,
           dividendsNet: p.dividendsNet,
           dividendCount: p.dividendCount,
+          capitalReturned: p.capitalReturned,
           quality: p.quality,
           partialReason: p.partialReason,
           priceJump: p.priceJump,
@@ -95,6 +98,7 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
       averagePayment: dividends.averagePayment,
       taxShare: dividends.taxShare,
       unconvertedTaxRows: dividends.unconvertedTaxRows,
+      capitalReturns: dividends.capitalReturns,
       byStock: Object.fromEntries(
         dividends.byStock.map((s) => [
           s.positionId,
@@ -119,6 +123,7 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
     quality: {
       excludedCurrencies: Object.fromEntries(portfolio.quality.excludedCurrencies.map((e) => [e.currency, e.rowCount])),
       ignoredActions: Object.fromEntries(portfolio.quality.ignoredActions.map((e) => [e.action, e.rowCount])),
+      shareMovements: Object.fromEntries(portfolio.quality.shareMovements.map((e) => [`${e.kind} ${e.action}`, e.rowCount])),
       appliedSplits: portfolio.quality.appliedSplits
         .map((s) => `${s.positionId} ${s.afterDay ?? ''} ${s.dayKey} ${s.ratio} ${s.source}`)
         .sort(),
@@ -137,7 +142,12 @@ export function summarize(raw: Trading212Transaction[], forcedBaseCurrency?: str
       unpairedSplitRows: portfolio.quality.unpairedSplitRows,
       history: portfolio.quality.history,
       unconvertedTaxRows: portfolio.quality.unconvertedTaxRows,
-      excludedFeeRows: portfolio.quality.excludedFeeRows
+      excludedFeeRows: portfolio.quality.excludedFeeRows,
+      capitalReturnRows: portfolio.quality.capitalReturnRows,
+      taxExemptedRows: portfolio.quality.taxExemptedRows,
+      conversionRows: portfolio.quality.conversionRows,
+      conversionFeesFromTotal: portfolio.quality.conversionFeesFromTotal,
+      categories: portfolio.quality.categories
     }
   }
 }

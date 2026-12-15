@@ -30,6 +30,12 @@ export interface Trading212Transaction {
   'Currency (Withholding tax)'?: string
   'Currency conversion fee'?: number
   'Currency (Currency conversion fee)'?: string
+  /** `Currency conversion` rows: the cash converted, in the currency it was converted from. */
+  'Currency conversion from amount'?: number
+  'Currency (Currency conversion from amount)'?: string
+  /** `Currency conversion` rows: the cash received, in the currency it was converted to. */
+  'Currency conversion to amount'?: number
+  'Currency (Currency conversion to amount)'?: string
   /**
    * Every fee and transaction-tax column found on the row (currency conversion,
    * stamp duty, FINRA, deposit fee, …). Filled in by the CSV parser.
@@ -85,6 +91,12 @@ export interface PartialDataWarning {
   isPartialData: boolean
   /** True when the file spends more cash than it shows coming in, so it starts after the account did. */
   startsLate: boolean
+  /**
+   * True when the file has trades but not one deposit. It may have been
+   * exported without deposits and withdrawals, so a cash shortfall need not
+   * mean that it starts late.
+   */
+  noDeposits: boolean
   /** Ids of the affected positions (see `Position.id`). */
   affectedPositionIds: string[]
   /** Display tickers of the affected positions, in the same order. */

@@ -21,8 +21,24 @@ export type PositionQuality = 'verified' | 'split-adjusted' | 'partial'
  *   stock split, and no sale in the file confirms the share count across it.
  * - `currency`: some trades are in another account currency and were left out.
  * - `untraded`: dividends were paid but the file holds none of the stock's trades.
+ * - `corporate-action`: shares moved without a trade. Shares received (a stock
+ *   distribution, spin-off or transfer in) have no cost in the file, and
+ *   shares given up in a takeover paid in shares are not linked to what
+ *   replaced them. The share count includes them and stays a fact; the cost
+ *   basis does not. Proves nothing about the file's reach.
+ * - `fraction`: at a split where Trading 212 paid out fractions of a share in
+ *   cash (`KnownSplit.fractionsPaidOut`), a fraction was held. How many shares
+ *   remained is not in the file. Proves nothing about the file's reach.
  */
-export type PartialReason = 'shortfall' | 'mismatch' | 'dividend' | 'jump' | 'currency' | 'untraded'
+export type PartialReason =
+  | 'shortfall'
+  | 'mismatch'
+  | 'dividend'
+  | 'jump'
+  | 'currency'
+  | 'untraded'
+  | 'corporate-action'
+  | 'fraction'
 
 /**
  * Where a split comes from.
@@ -90,9 +106,9 @@ export interface Position {
   /** Shares the file's trades add up to, in today's units. What is held when the position is not partial. */
   shares: number
   /**
-   * `holding`: shares are held. `closed`: everything bought was sold.
-   * `unknown`: the file counts no shares but proves its history of the stock
-   * is incomplete, so it cannot say whether any are held.
+   * `holding`: shares are held. `closed`: everything bought was sold (or left
+   * without a trade). `unknown`: the file counts no shares but proves its
+   * history of the stock is incomplete, so it cannot say whether any are held.
    */
   status: 'holding' | 'closed' | 'unknown'
   /** Average-cost basis of the shares held, before fees. Null when partial. */
@@ -113,10 +129,18 @@ export interface Position {
   netCashFlow: number
   /** Shares bought minus shares sold in the file, in today's units. Negative when the file is partial. */
   netShareFlow: number
+  /** Shares received without a trade (stock distribution, spin-off, transfer in), in today's units. Counted in `shares`. */
+  sharesReceived: number
+  /** Shares that left without a trade (transfer out, takeover paid in shares), in today's units. Counted in `shares`. */
+  sharesGivenUp: number
   /** Sum of the Result column over the position's sells: profit before fees. */
   realizedResult: number
+  /** Net dividend income: payments less reversals, capital returned left out. */
   dividendsNet: number
+  /** Dividend payments, reversals left out. */
   dividendCount: number
+  /** Capital paid back as a dividend (return of capital, demerger, interim liquidation). Not income. */
+  capitalReturned: number
   quality: PositionQuality
   partialReason: PartialReason | null
   /** The earliest unconfirmed price jump among the listings, when `partialReason` is `jump`. */
@@ -140,6 +164,21 @@ export interface ExcludedCurrency {
 
 export interface IgnoredAction {
   action: string
+  rowCount: number
+}
+
+/**
+ * How shares moved without a trade.
+ * - `received`: a stock distribution, spin-off, stock dividend or transfer in. Their cost is not in the file.
+ * - `transferred-out`: a transfer out, removed at average cost.
+ * - `takeover`: a sell at price 0 for a total of 0, the shares given up in a takeover paid in shares.
+ */
+export type ShareMovementKind = 'received' | 'transferred-out' | 'takeover'
+
+export interface ShareMovement {
+  /** The row's Action, as written in the export. */
+  action: string
+  kind: ShareMovementKind
   rowCount: number
 }
 
@@ -227,6 +266,25 @@ export interface HistoryCheck {
   positionsMissingHistory: number
 }
 
+/**
+ * Rows of the categories an export can be made without (Trading 212 lets the
+ * user untick orders, deposits and withdrawals, dividends and interest), in
+ * any currency. None of a category may mean the export left it out; it never
+ * proves that it did.
+ */
+export interface ExportCategories {
+  trades: number
+  deposits: number
+  dividends: number
+  interest: number
+  /**
+   * The longest stretch in days over which the file shows a company held: from
+   * its first buy to its last sale, or to the file's last day while still held.
+   * Positions the file cannot place as held or closed are left out. Zero without any.
+   */
+  longestHoldingDays: number
+}
+
 /** Everything the dashboard should tell the user about rows it could not use in full. */
 export interface DataQuality {
   /** Rows in another account currency, left out of every money figure. */
@@ -237,13 +295,32 @@ export interface DataQuality {
   appliedSplits: AppliedSplitNote[]
   /** Price changes that may be splits and wait for the user's answer, oldest first. */
   suspectedSplits: SuspectedSplit[]
-  /** Split rows whose other half is not in the file, and split rows that state no ratio. Not applied. */
+  /**
+   * Split rows whose other half is not in the file, split rows that state no
+   * ratio, and single `Stock split` rows whose ratio the holding before them
+   * does not pin down. Not applied.
+   */
   unpairedSplitRows: number
+  /** Rows that moved shares without a trade, by action, most rows first. */
+  shareMovements: ShareMovement[]
   history: HistoryCheck
   /** Dividend rows whose withholding tax could not be converted to the base currency. */
   unconvertedTaxRows: number
   /** Fee amounts in another currency, left out of the fee total. */
   excludedFeeRows: number
+  /** Dividend rows in the base currency that return capital: counted as cash received, not as income. */
+  capitalReturnRows: number
+  /** `Dividend (Tax exempted)` rows in the base currency: counted as income, though the label also covers repayments of share premium. */
+  taxExemptedRows: number
+  /**
+   * `Currency conversion` rows, in any currency. They move cash between the
+   * account's currencies, so with any of them the cash balance is not checked.
+   * Those whose fee is not known are also in `ignoredActions`.
+   */
+  conversionRows: number
+  /** Conversion rows whose fee was read from their Total (`conversionFeeFromTotal`). */
+  conversionFeesFromTotal: number
+  categories: ExportCategories
 }
 
 export interface Portfolio {

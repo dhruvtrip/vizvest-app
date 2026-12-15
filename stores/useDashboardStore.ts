@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import { detectPartialData } from '@/lib/data-notes'
-import { mergeAndDedupe, type MergeResult, type ParsedFile } from '@/lib/csv-merger'
+import { mergeAndDedupe, type ConflictingDuplicate, type MergeResult, type ParsedFile } from '@/lib/csv-merger'
 import {
   buildPortfolio,
   type AppliedSplitNote,
@@ -25,6 +25,8 @@ export interface MergeBanner {
   fileCount: number
   duplicatesRemoved: number
   totalRows: number
+  /** Transactions the files share but disagree on; the first copy was kept. */
+  conflictingDuplicates: ConflictingDuplicate[]
 }
 
 /** The user's answer to a suspected split, kept with the question so it can be shown and changed. */
@@ -225,7 +227,8 @@ export const useDashboardStore = create<DashboardState>()(
               ? {
                   fileCount: merge.fileCount,
                   duplicatesRemoved: merge.duplicatesRemoved,
-                  totalRows: merge.merged.length
+                  totalRows: merge.merged.length,
+                  conflictingDuplicates: merge.conflictingDuplicates
                 }
               : null,
             isMergeBannerDismissed: false,

@@ -196,3 +196,13 @@ describe('parseNumber', () => {
     expect(parseNumber(null)).toBeUndefined()
   })
 })
+
+describe('commission columns', () => {
+  it('are fees', () => {
+    const text = 'Action,Time,Ticker,No. of shares,Price / share,Total,Currency (Total),Commission,Currency (Commission)\n' +
+      'Market buy,2024-01-02 10:00:00,ACME,1,10,11,EUR,1,EUR'
+    const { transactions, errors } = parseTrading212Csv(text)
+    expect(errors).toEqual([])
+    expect(transactions[0].fees).toEqual([{ name: 'Commission', amount: 1, currency: 'EUR' }])
+  })
+})

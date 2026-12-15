@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import { formatCurrency, formatDay, formatMonth, formatShares, formatSignedCurrency } from '@/lib/format'
-import { getPositionPartialExplanation, getShareCountBasis, getSplitExplanation } from '@/lib/data-notes'
+import { describeCapitalReturned, getPositionPartialExplanation, getShareCountBasis, getSplitExplanation } from '@/lib/data-notes'
 import { SHARE_EPSILON, resultInBase, type Position } from '@/lib/portfolio'
 import { monthlyVolumes } from '@/lib/portfolio/metrics/trading'
 import { useDashboardStore } from '@/stores/useDashboardStore'
@@ -85,18 +85,25 @@ function holdingTiles(position: Position, historyIncomplete: boolean) {
   const held = position.status === 'holding'
 
   if (position.quality === 'partial') {
+    // Shares that moved without a trade leave the count standing; only their cost is missing.
+    const moved = position.partialReason === 'corporate-action'
+    const closed = position.status === 'closed'
     return {
       shares: {
-        value: held ? formatShares(position.shares) : '—',
-        sub: held ? 'Counted in this file' : 'Not known from this file',
+        value: held || closed ? formatShares(position.shares) : '—',
+        sub: held ? 'Counted in this file' : closed ? 'None left in this file' : 'Not known from this file',
         hint:
           getPositionPartialExplanation(position) +
-          (held ? ' The figure adds up only the trades in this file, so what you hold can differ.' : '')
+          (held && !moved ? ' The figure adds up only the trades in this file, so what you hold can differ.' : '')
       },
       cost: {
         value: '—',
-        sub: 'Needs your full history',
-        hint: 'Cost basis needs every purchase of the shares you hold. This file is missing some of them.'
+        sub: moved ? 'Not in your export' : position.partialReason === 'fraction' ? 'Changed at a split' : 'Needs your full history',
+        hint: moved
+          ? 'Cost basis needs the cost of every share you hold. Your export does not state it for shares received without a trade.'
+          : position.partialReason === 'fraction'
+            ? 'Cost basis needs to know what Trading 212 paid out for the fractions of a share at the split. Your export does not show it.'
+            : 'Cost basis needs every purchase of the shares you hold. This file is missing some of them.'
       }
     }
   }
@@ -234,8 +241,17 @@ export function StockDetail({ className }: StockDetailProps) {
           <KpiTile
             label="Dividends"
             value={formatCurrency(position.dividendsNet, currency)}
-            sub={position.dividendCount > 0 ? `${count(position.dividendCount, 'payment', 'payments')}, after tax` : 'None received'}
-            hint="Dividends this stock paid into your account, after tax withheld at source."
+            sub={
+              position.capitalReturned !== 0
+                ? `${formatCurrency(position.capitalReturned, currency)} capital excluded`
+                : position.dividendCount > 0
+                  ? `${count(position.dividendCount, 'payment', 'payments')}, after tax`
+                  : 'None received'
+            }
+            hint={[
+              'Dividend income this stock paid into your account, after tax withheld at source.',
+              describeCapitalReturned(position.capitalReturned, currency)
+            ].filter(Boolean).join(' ')}
           />
           <KpiTile
             label="Buy volume"

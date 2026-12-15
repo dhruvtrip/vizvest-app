@@ -2042,6 +2042,7 @@ describe('overview', () => {
     expect(Object.keys(overview).sort()).toEqual([
       'baseCurrency',
       'buyVolume',
+      'capitalReturns',
       'closedCount',
       'closedResult',
       'deposits',

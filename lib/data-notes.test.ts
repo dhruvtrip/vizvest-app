@@ -15,6 +15,8 @@ import {
 } from '@/lib/portfolio/__fixtures__/csv'
 import type { StockSplit, SuspectedSplit } from '@/lib/portfolio'
 import {
+  describeCapitalReturned,
+  describeConflictingDuplicates,
   describeRatio,
   describeSplit,
   describeSplitSource,
@@ -46,6 +48,14 @@ const CLOSING =
   'Shares and cost basis count only the trades in the file, so a stock you only bought in this period may have earlier purchases too. ' +
   'Upload your full history for exact figures.'
 const CANNOT = 'Shares held and cost basis cannot be worked out from it.'
+const NO_DEPOSITS =
+  'It shows money spent but no deposits at all. Either it does not go back to the start of your account, ' +
+  'or it was exported without the Transactions category (deposits and withdrawals), which Trading 212 lets you untick. ' +
+  'To be sure, export again with every category ticked. '
+/** The data note for a file with trades and no deposits, when the cash raises no doubt (or cannot be checked). */
+const NO_DEPOSITS_NOTE =
+  'The file has trades but no deposits. It may have been exported without the Transactions category (deposits and withdrawals), ' +
+  'which Trading 212 lets you untick. To be sure, export again with every category ticked.'
 const CAUSE = 'Either some were bought before the file starts, or a stock split is missing from it.'
 
 describe('partial data', () => {
@@ -55,6 +65,7 @@ describe('partial data', () => {
     expect(warning).toEqual({
       isPartialData: false,
       startsLate: false,
+      noDeposits: false,
       affectedPositionIds: [],
       affectedTickers: [],
       reasons: [],
@@ -108,14 +119,16 @@ describe('partial data', () => {
     expect(warning).toEqual({
       isPartialData: true,
       startsLate: true,
+      noDeposits: true,
       affectedPositionIds: [],
       affectedTickers: [],
       reasons: [],
       dateRange: { start: '2024-01-02', end: '2024-01-02' }
     })
+    // The file has no deposits at all, so it may also have been exported without them.
     expect(getPartialDataExplanation(warning)).toBe(
       'This data covers Jan 2, 2024 to Jan 2, 2024. ' +
-        'It does not go back to the start of your account: it shows more money spent than paid in. ' +
+        NO_DEPOSITS +
         CLOSING
     )
   })
@@ -129,7 +142,7 @@ describe('partial data', () => {
     expect(warning).toMatchObject({ isPartialData: true, startsLate: true, affectedTickers: ['ACME'] })
     expect(getPartialDataExplanation(warning)).toBe(
       'This data covers Jan 2, 2024 to Jan 3, 2024. ' +
-        'It does not go back to the start of your account: it shows more money spent than paid in. ' +
+        NO_DEPOSITS +
         'For 1 stock the file cannot confirm the share count, so shares held and cost basis are not shown for it. ' +
         CLOSING
     )
@@ -541,7 +554,8 @@ describe('getDataNotes', () => {
     expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
       '1 row is in another account currency (GBP) and left out of every figure. Your export holds no exact rate between EUR and other account currencies.',
       "1 stock split your export does not record is applied, so shares are in today's units: ACME 20:1 between Jan 10, 2022 and Jul 11, 2022.",
-      '1 row is of a type the dashboard does not use: Card debit (1).'
+      '1 row is of a type the dashboard does not use: Card debit (1).',
+      NO_DEPOSITS_NOTE
     ])
   })
 
@@ -605,7 +619,108 @@ describe('getDataNotes', () => {
     ])
     expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
       '2 rows are in another account currency (GBP) and left out of every figure. Your export holds no exact rate between EUR and other account currencies.',
-      '2 rows are of a type the dashboard does not use: Card debit (2).'
+      '2 rows are of a type the dashboard does not use: Card debit (2).',
+      NO_DEPOSITS_NOTE
     ])
+  })
+})
+
+describe('notes on dividend income', () => {
+  it('says capital paid back as a dividend is not counted as income', () => {
+    const portfolio = load([
+      deposit('2024-01-01 09:00:00', 1000),
+      buy('2024-01-02 10:00:00', ACME, 10, 10),
+      dividend('2024-03-01 09:00:00', ACME, 20, { action: 'Dividend (Return of capital)' }),
+      dividend('2024-04-01 09:00:00', ACME, 5, { action: 'Dividend (Demerger)' })
+    ])
+    expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
+      '2 dividend rows pay back capital (return of capital, demerger or liquidation). ' +
+        'They are counted as cash received, not as dividend income.'
+    ])
+    expect(describeCapitalReturned(25, 'EUR')).toBe(
+      '€25.00 paid back as capital (return of capital, demerger or liquidation) is cash received, not income, and is not included.'
+    )
+    expect(describeCapitalReturned(0, 'EUR')).toBe('')
+  })
+
+  it('warns that Tax exempted can be a repayment of capital, only when such rows exist', () => {
+    const rows = [deposit('2024-01-01 09:00:00', 1000), buy('2024-01-02 10:00:00', ACME, 10, 10)]
+    expect(getDataNotes(load(rows).quality, 'EUR')).toEqual([])
+    const portfolio = load([...rows, dividend('2024-03-01 09:00:00', ACME, 6, { action: 'Dividend (Tax exempted)' })])
+    expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toEqual([
+      '1 dividend is labelled Tax exempted and counted as income. Trading 212 uses that label both for ordinary dividends ' +
+        'and for repayments of share premium, which pay back capital; the export does not say which.'
+    ])
+  })
+})
+
+describe('describeConflictingDuplicates', () => {
+  it('says nothing without conflicts', () => {
+    expect(describeConflictingDuplicates([])).toBe('')
+  })
+
+  it('names the copy kept, why copies can differ, and what to do', () => {
+    expect(describeConflictingDuplicates([{ id: 'B1', fileNames: ['2023.csv', '2024.csv'], fields: ['total', 'fees'] }])).toBe(
+      '1 transaction is in more than one file with different details (ID B1: total, fees). ' +
+        'The copy from the file uploaded first is kept (2023.csv). ' +
+        'Trading 212 sometimes restates a transaction after the fact, for example to correct a fee, so the other copy may be the right one. ' +
+        'To be sure, export the period the files share again and upload it in place of the older files.'
+    )
+  })
+
+  it('lists the first few', () => {
+    const conflicts = ['A', 'B', 'C', 'D', 'E'].map((id) => ({ id, fileNames: ['a.csv', 'b.csv'], fields: ['total'] }))
+    expect(describeConflictingDuplicates(conflicts)).toContain(
+      '5 transactions are in more than one file with different details (ID A: total; ID B: total; ID C: total, and 2 more). ' +
+        'The copy from the file uploaded first is kept (a.csv).'
+    )
+  })
+})
+
+describe('exports made without a category', () => {
+  it('keeps the plain wording when the file has deposits but too few', () => {
+    const warning = detectPartialData(load([deposit('2024-01-01 09:00:00', 5), buy('2024-01-02 10:00:00', ACME, 1, 10)]))
+    expect(warning).toMatchObject({ startsLate: true, noDeposits: false })
+    expect(getPartialDataExplanation(warning)).toContain(
+      'It does not go back to the start of your account: it shows more money spent than paid in.'
+    )
+  })
+
+  it('says a file with no deposits may have been exported without them, without claiming it starts late', () => {
+    const warning = detectPartialData(load([buy('2024-01-02 10:00:00', ACME, 1, 10)]))
+    const text = getPartialDataExplanation(warning)
+    expect(text).toContain('no deposits at all')
+    expect(text).toContain('Either it does not go back to the start of your account, or it was exported without the Transactions category')
+    expect(text).not.toContain('It does not go back to the start of your account:')
+  })
+
+  it('notes a file with trades and no deposits even when the cash cannot be checked', () => {
+    const portfolio = load([buy('2024-01-02 10:00:00', ACME, 1, 10), cash('Card debit', '2024-01-03 10:00:00', -3)])
+    expect(portfolio.quality.history.cashChecked).toBe(false)
+    expect(getDataNotes(portfolio.quality, portfolio.baseCurrency)).toContain(NO_DEPOSITS_NOTE)
+  })
+
+  it('says nothing about deposits in a file without trades', () => {
+    const portfolio = load([dividend('2024-03-01 09:00:00', ACME, 1)])
+    expect(detectPartialData(portfolio).noDeposits).toBe(false)
+    expect(getDataNotes(portfolio.quality, portfolio.baseCurrency).join(' ')).not.toContain('deposits')
+  })
+
+  const GENTLE =
+    'The file has no dividends and no interest, though it shows shares held for over a year. ' +
+    'That can be right, but if you expected some, it may have been exported without those categories. ' +
+    'To be sure, export again with every category ticked.'
+
+  it('mentions gently that dividends and interest may have been left out of a long holding', () => {
+    const held = [deposit('2022-01-01 09:00:00', 1000), buy('2022-01-10 10:00:00', ACME, 10, 10)]
+    const year = load([...held, buy('2023-01-10 10:00:00', GLOBEX, 1, 10)])
+    expect(getDataNotes(year.quality, year.baseCurrency)).toEqual([GENTLE])
+
+    const shorter = load([...held, buy('2023-01-08 10:00:00', GLOBEX, 1, 10)])
+    expect(getDataNotes(shorter.quality, shorter.baseCurrency)).toEqual([])
+    const withInterest = load([...held, cash('Interest on cash', '2023-01-10 10:00:00', 0.1)])
+    expect(getDataNotes(withInterest.quality, withInterest.baseCurrency)).toEqual([])
+    const withDividend = load([...held, dividend('2023-01-10 10:00:00', ACME, 1)])
+    expect(getDataNotes(withDividend.quality, withDividend.baseCurrency)).toEqual([])
   })
 })

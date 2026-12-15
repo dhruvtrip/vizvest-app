@@ -121,7 +121,7 @@ describe('useDashboardStore', () => {
     ])
     const state = useDashboardStore.getState()
     expect(state.rawTransactions).toHaveLength(2)
-    expect(state.mergeBanner).toEqual({ fileCount: 2, duplicatesRemoved: 1, totalRows: 2 })
+    expect(state.mergeBanner).toEqual({ fileCount: 2, duplicatesRemoved: 1, totalRows: 2, conflictingDuplicates: [] })
     expect(state.portfolio?.positions[0].shares).toBe(2)
   })
 
@@ -168,5 +168,21 @@ describe('useDashboardStore', () => {
     expect(state.selectedPositionId).toBeNull()
     expect(state.currentView).toBe('portfolio')
     expect(state.showDividendsDashboard).toBe(false)
+  })
+})
+
+describe('useDashboardStore: files that disagree', () => {
+  beforeEach(() => {
+    useDashboardStore.getState().resetStore()
+  })
+
+  it('keeps the first copy and passes the disagreement to the merge banner', () => {
+    useDashboardStore.getState().handleMultipleFilesParsed([
+      { fileName: 'one.csv', data: [DEPOSIT, { ...BUY, ID: 'a' }] },
+      { fileName: 'two.csv', data: [{ ...BUY, ID: 'a', Total: 101 }] }
+    ])
+    const state = useDashboardStore.getState()
+    expect(state.rawTransactions.find((row) => row.ID === 'a')?.Total).toBe(100)
+    expect(state.mergeBanner?.conflictingDuplicates).toEqual([{ id: 'a', fileNames: ['one.csv', 'two.csv'], fields: ['total'] }])
   })
 })

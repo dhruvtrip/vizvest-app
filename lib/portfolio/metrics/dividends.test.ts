@@ -35,7 +35,8 @@ describe('summarizeDividends', () => {
       dividend('2024-03-05 09:00:00', ACME, -2, { perShare: 0, action: 'Dividend (Ordinary)' })
     ])
     expect(summary.totalNet).toBe(8)
-    expect(summary.byStock[0]).toMatchObject({ net: 8, paymentCount: 2, lastDay: '2024-03-05' })
+    // It takes money back but is not a payment: the last payment is still the one before it.
+    expect(summary.byStock[0]).toMatchObject({ net: 8, paymentCount: 1, lastDay: '2024-03-01' })
     // The adjustment states no per-share amount, so the last real payment's stays.
     expect(summary.byStock[0].lastPerShare).toEqual({ amount: 1, currency: 'EUR' })
   })
@@ -91,13 +92,13 @@ describe('dividend ratios', () => {
     ])
   })
 
-  it('counts a negative adjustment as a payment in the average', () => {
+  it('counts a negative adjustment in the net amount but not as a payment', () => {
     const summary = summaryOf([
       dividend('2024-03-01 09:00:00', ACME, 10),
       dividend('2024-03-05 09:00:00', ACME, -2, { perShare: 0, action: 'Dividend (Ordinary)' })
     ])
-    expect(summary.averagePayment).toBe(4) // 8 ÷ 2
-    expect(summary.byStock[0].averagePayment).toBe(4)
+    expect(summary.averagePayment).toBe(8) // 8 ÷ 1
+    expect(summary.byStock[0].averagePayment).toBe(8)
   })
 
   it('states withholding tax as a share of gross', () => {
@@ -140,8 +141,8 @@ describe('dividend ratios', () => {
   it('gives zeroes without payments, and no share when the total is not positive', () => {
     expect(summarizeDividends([], [])).toMatchObject({ totalNet: 0, paymentCount: 0, averagePayment: 0, taxShare: 0, byStock: [] })
     const reversed = summaryOf([dividend('2024-03-05 09:00:00', ACME, -2, { perShare: 0, action: 'Dividend (Ordinary)' })])
-    expect(reversed).toMatchObject({ totalNet: -2, averagePayment: -2, taxShare: 0 })
-    expect(reversed.byStock[0]).toMatchObject({ net: -2, averagePayment: -2, shareOfTotal: 0 })
+    expect(reversed).toMatchObject({ totalNet: -2, paymentCount: 0, averagePayment: 0, taxShare: 0 })
+    expect(reversed.byStock[0]).toMatchObject({ net: -2, paymentCount: 0, averagePayment: 0, shareOfTotal: 0, lastDay: '' })
   })
 })
 

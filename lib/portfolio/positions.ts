@@ -1,11 +1,34 @@
 import type { NormalizedTransaction } from '@/types/trading212'
 import { compareText } from './text'
 import { SHARE_EPSILON } from './ledger'
+import { dividendRole, paysOnShares } from './income'
 import { resultInBase } from './normalize'
 import { daysBetween } from './time'
 import type { Listing, PartialReason, Position, SplitSource, StockSplit } from './types'
 
-const REASON_PRIORITY: PartialReason[] = ['shortfall', 'mismatch', 'dividend', 'jump', 'currency', 'untraded']
+/**
+ * Which reason describes a position when its listings give several. Reasons
+ * that prove rows missing from the file come first, then those that leave the
+ * share count in doubt, then `corporate-action` and `fraction`, which prove
+ * nothing missing. (`untraded` only ever stands alone.)
+ */
+const REASON_PRIORITY: PartialReason[] = [
+  'shortfall',
+  'mismatch',
+  'dividend',
+  'jump',
+  'currency',
+  'corporate-action',
+  'fraction',
+  'untraded'
+]
+
+/**
+ * Reasons that leave the share count standing: it counts every share that
+ * came and went, or more than are held (`fraction`). A position they describe
+ * whose count is zero holds nothing.
+ */
+const COUNT_STANDS: ReadonlySet<PartialReason> = new Set(['corporate-action', 'fraction'])
 
 /**
  * How long before its payment a dividend's record date can lie. The shares a
@@ -29,9 +52,12 @@ interface Draft {
   realizedResult: number
   dividendsNet: number
   dividendCount: number
+  capitalReturned: number
+  sharesReceived: number
+  sharesGivenUp: number
   start: string
   end: string
-  /** Shares the file's trades add up to after each trade, in today's units. Oldest first. */
+  /** Shares the file's trades and share movements add up to after each of them, in today's units. Oldest first. */
   balances: { sortKey: number; shares: number }[]
   dividends: { sortKey: number; dayKey: string; shares: number }[]
 }
@@ -129,7 +155,7 @@ export function buildPositions(
   chronological.forEach((transaction, rank) => {
     const { positionId, kind } = transaction
     if (!positionId) return
-    if (kind !== 'buy' && kind !== 'sell' && kind !== 'dividend') return
+    if (kind !== 'buy' && kind !== 'sell' && kind !== 'dividend' && kind !== 'shares-in' && kind !== 'shares-out') return
 
     let draft = drafts.get(positionId)
     if (!draft) {
@@ -147,6 +173,9 @@ export function buildPositions(
         realizedResult: 0,
         dividendsNet: 0,
         dividendCount: 0,
+        capitalReturned: 0,
+        sharesReceived: 0,
+        sharesGivenUp: 0,
         start: '',
         end: '',
         balances: [],
@@ -175,20 +204,28 @@ export function buildPositions(
       draft.sellVolume += amount
       draft.sellShares += transaction.adjustedShares
       draft.realizedResult += resultInBase(transaction) ?? 0
+    } else if (kind === 'shares-in') {
+      draft.sharesReceived += transaction.adjustedShares
+    } else if (kind === 'shares-out') {
+      // Shares leaving without a trade: no sale, nothing realised.
+      draft.sharesGivenUp += transaction.adjustedShares
     } else {
       if (transaction.inBaseCurrency) {
-        draft.dividendCount++
-        draft.dividendsNet += transaction.totalInBaseCurrency
+        // Capital paid back is not income; a reversal changes income but is no payment.
+        const role = dividendRole(transaction)
+        if (role === 'capital-return') draft.capitalReturned += transaction.totalInBaseCurrency
+        else draft.dividendsNet += transaction.totalInBaseCurrency
+        if (role === 'payment') draft.dividendCount++
       }
       const shares = transaction['No. of shares']
-      if (transaction.when && typeof shares === 'number' && shares > 0) {
+      if (transaction.when && typeof shares === 'number' && shares > 0 && paysOnShares(transaction)) {
         draft.dividends.push({ sortKey: transaction.when.sortKey, dayKey: transaction.when.dayKey, shares })
       }
     }
 
-    if ((kind === 'buy' || kind === 'sell') && transaction.when) {
+    if (kind !== 'dividend' && transaction.when) {
       const last = draft.balances[draft.balances.length - 1]?.shares ?? 0
-      const change = kind === 'buy' ? transaction.adjustedShares : -transaction.adjustedShares
+      const change = kind === 'buy' || kind === 'shares-in' ? transaction.adjustedShares : -transaction.adjustedShares
       draft.balances.push({ sortKey: transaction.when.sortKey, shares: last + change })
     }
   })
@@ -211,8 +248,9 @@ export function buildPositions(
     // Dividends with no trades at all: the shares were bought before the file starts.
     if (own.length === 0) reasons.add('untraded')
     const splits = mergeSplits(own)
-    // Checked only where the trades alone raise no doubt: a partial ledger's balances mean nothing.
-    const uncovered = reasons.size === 0 ? uncoveredDividendShares(draft, splits) : 0
+    // Checked only where the trades alone leave the share count standing: other partial ledgers' balances mean nothing.
+    const countStands = [...reasons].every((reason) => COUNT_STANDS.has(reason))
+    const uncovered = countStands ? uncoveredDividendShares(draft, splits) : 0
     if (uncovered > 0) reasons.add('dividend')
     const partialReason = REASON_PRIORITY.find((reason) => reasons.has(reason)) ?? null
 
@@ -229,8 +267,8 @@ export function buildPositions(
       name: draft.name || ticker,
       baseCurrency,
       shares,
-      // No shares counted and a history known to be incomplete: held or not, the file cannot say.
-      status: held ? 'holding' : quality === 'partial' ? 'unknown' : 'closed',
+      // No shares counted and a share count in doubt: held or not, the file cannot say.
+      status: held ? 'holding' : partialReason !== null && !COUNT_STANDS.has(partialReason) ? 'unknown' : 'closed',
       costBasis,
       costPerShare: held && costBasis !== null ? costBasis / shares : null,
       averageBuyPrice: draft.buyShares > 0 ? draft.buyVolume / draft.buyShares : null,
@@ -243,9 +281,12 @@ export function buildPositions(
       sellCount: draft.sellCount,
       netCashFlow: draft.buyVolume - draft.sellVolume,
       netShareFlow: draft.buyShares - draft.sellShares,
+      sharesReceived: draft.sharesReceived,
+      sharesGivenUp: draft.sharesGivenUp,
       realizedResult: draft.realizedResult,
       dividendsNet: draft.dividendsNet,
       dividendCount: draft.dividendCount,
+      capitalReturned: draft.capitalReturned,
       quality,
       partialReason,
       priceJump:
