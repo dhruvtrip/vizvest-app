@@ -1,13 +1,17 @@
 /* Shine ring: a CSS-only light sweep around a pill button. See
    components/motion/shine-ring.tsx. Two bronze highlights travel around the
-   edge (::before, masked to a 1.5px ring) with a blurred copy behind for the
-   glow (::after). The angle is a registered property so the conic gradient
-   can animate. Reduced motion leaves the highlights still. */
+   edge (::before, masked to a 1.5px ring) with a glow behind (::after) that
+   follows them. The angle is a registered property so both can animate.
+   Reduced motion leaves the highlights still.
+
+   The glow is a box-shadow, never filter: blur(). Safari on iPhone showed the
+   filtered layer's rectangular box around the button; a shadow is drawn from
+   the border-radius, so it is always the shape of the pill. */
 
 @property --shine-angle {
   syntax: '<angle>';
-  /* Read only on .shine-ring, where --shine-gradient resolves, so the
-     button underneath isn't restyled every frame. */
+  /* Read only on .shine-ring, where --shine-gradient and --shine-glow
+     resolve, so the button underneath isn't restyled every frame. */
   inherits: false;
   initial-value: 0deg;
 }
@@ -30,6 +34,15 @@
     var(--shine-warm) 280deg,
     var(--shine-dim) 330deg
   );
+  /* An even glow, then one shadow pushed out towards each highlight (the
+     70deg and 250deg stops above; 0deg points up, as in the gradient). */
+  --shine-light: color-mix(in oklab, var(--shine-hot) 45%, transparent);
+  --shine-x: calc(sin(var(--shine-angle, 0deg) + 70deg) * 14px);
+  --shine-y: calc(cos(var(--shine-angle, 0deg) + 70deg) * -8px);
+  --shine-glow:
+    0 0 14px hsl(var(--brand) / 0.18),
+    var(--shine-x) var(--shine-y) 18px -4px var(--shine-light),
+    calc(var(--shine-x) * -1) calc(var(--shine-y) * -1) 18px -4px var(--shine-light);
   position: relative;
   display: inline-flex;
   border-radius: 9999px;
@@ -41,14 +54,14 @@
 .shine-ring::after {
   content: '';
   position: absolute;
+  inset: 0;
   border-radius: inherit;
-  background: var(--shine-gradient);
   pointer-events: none;
 }
 
 /* The ring sits over the button's transparent 1px border. */
 .shine-ring::before {
-  inset: 0;
+  background: var(--shine-gradient);
   padding: 1.5px;
   z-index: 1;
   -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
@@ -57,10 +70,8 @@
 }
 
 .shine-ring::after {
-  inset: -2px;
   z-index: -1;
-  filter: blur(10px);
-  opacity: 0.55;
+  box-shadow: var(--shine-glow);
 }
 
 /* The wrapper takes the press so ring, glow and button scale together. The
