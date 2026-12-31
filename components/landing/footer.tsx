@@ -5,7 +5,11 @@ import { ManageAnalyticsButton } from '@/components/manage-analytics-button'
 import { FooterSignup } from './footer-signup'
 import { FooterWordmark } from './footer-wordmark'
 
-const columns = [
+// `file` marks a plain file (not a page): it gets an ordinary <a>, so Next
+// does not try to prefetch it or navigate to it client-side.
+type FooterLink = { label: string; href: string; file?: boolean }
+
+const columns: { heading: string; links: FooterLink[] }[] = [
   {
     heading: 'Product',
     links: [
@@ -31,6 +35,7 @@ const columns = [
       { label: 'All articles', href: '/articles' },
       { label: 'FAQ', href: '/#faqs' },
       { label: 'About', href: '/about' },
+      { label: 'llms.txt', href: '/llms.txt', file: true },
     ],
   },
   {
@@ -70,9 +75,15 @@ export function Footer() {
             <ul className="flex flex-col">
               {column.links.map((link) => (
                 <li key={link.label}>
-                  <Link href={link.href} className={linkClass}>
-                    {link.label}
-                  </Link>
+                  {link.file ? (
+                    <a href={link.href} className={linkClass}>
+                      {link.label}
+                    </a>
+                  ) : (
+                    <Link href={link.href} className={linkClass}>
+                      {link.label}
+                    </Link>
+                  )}
                 </li>
               ))}
               {column.heading === 'Legal' ? (
