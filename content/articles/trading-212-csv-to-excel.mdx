@@ -1,0 +1,155 @@
+---
+title: "Trading 212 CSV to Excel or Google Sheets: Step by Step"
+description: "Open your Trading 212 CSV in Excel or Google Sheets without garbled £ signs, then total dividends by month, fees and realised result per stock."
+date: "2027-01-19"
+lastModified: "2027-01-19"
+author: "TRIP"
+tags: ["trading-212", "csv", "excel", "google-sheets", "spreadsheet"]
+published: true
+faqs:
+  - question: "How do I open a Trading 212 CSV in Excel?"
+    answer: "Use Data, then From Text/CSV, pick the file and check the preview. If £ or € signs look garbled, set File Origin to UTF-8 before you select Load. Double-clicking the file lets Excel guess the format, which can garble symbols and dates."
+  - question: "How do I import a Trading 212 CSV into Google Sheets?"
+    answer: "Open a spreadsheet, choose File, then Import, and pick the CSV. Choose Create new spreadsheet or Insert new sheets, and leave the separator on Detect automatically or set it to Comma."
+  - question: "How do I see Trading 212 dividends by month in a spreadsheet?"
+    answer: "Keep the rows whose Action starts with Dividend and add up the Total column by month of the Time column. A pivot table with Time grouped by months and years does this in Excel; in Google Sheets a QUERY formula grouped by year and month does the same."
+  - question: "Is there a Trading 212 spreadsheet template?"
+    answer: "Trading 212 doesn't publish one. Community templates exist, but the export's columns have changed over the years, so check that a template matches the headers in your file before you trust its totals."
+  - question: "Can I combine several Trading 212 exports in one spreadsheet?"
+    answer: "Yes. Each export covers at most 12 months, so paste the files one under another, check the column headers line up, and remove duplicate rows using the ID column where the date ranges overlap."
+---
+
+To use your Trading 212 CSV in a spreadsheet, import it rather than double-clicking it: in Excel use **Data → From Text/CSV** and pick UTF-8 if symbols look wrong; in Google Sheets use **File → Import**. Then total the `Total` column for dividends, add up the fee columns and sum `Result` per ticker for your realised profit.
+
+---
+
+## How do I open a Trading 212 CSV in Excel without garbled characters?
+
+Import the file through **Data → From Text/CSV** instead of double-clicking it. Microsoft's [guide to importing text and CSV files](https://support.microsoft.com/en-us/office/import-or-export-text-txt-or-csv-files-5250ac4c-663c-47ce-937b-339e391393ba) explains that when Excel opens a .csv file directly, "it uses the current default data format settings to interpret how to import each column of data". That guess is what turns £ into odd characters and can misread dates.
+
+1. Export your history from Trading 212 (**Menu → History → export icon**). The [export guide](/articles/how-to-export-trading-212-data) has the full steps.
+2. In a blank Excel workbook, open the **Data** tab and choose **From Text/CSV** (in the Get & Transform Data group).
+3. Select your file and look at the preview. If £, € or accented company names look garbled, change **File Origin** to **65001: Unicode (UTF-8)**. Microsoft's [Text/CSV connector page](https://learn.microsoft.com/en-us/power-query/connectors/text-csv) describes File Origin as the setting for the character set the file was made with.
+4. Leave **Delimiter** on **Comma**.
+5. Select **Load** to put the data on a new sheet as a table, or **Transform Data** to tidy it in Power Query first.
+
+These steps apply to Excel for Microsoft 365 and Excel 2016 or later, which is where Microsoft lists From Text/CSV.
+
+## How do I import a Trading 212 CSV into Google Sheets?
+
+Use **File → Import** in a Google spreadsheet and pick the CSV. Google's [import help page](https://support.google.com/docs/answer/40608) lists the steps:
+
+1. Open Google Sheets and create a blank spreadsheet.
+2. Choose **File → Import** and select the CSV you exported.
+3. Pick an import option. **Create new spreadsheet** or **Insert new sheets** keeps the export separate from anything else.
+4. Under **Separator character**, leave **Detect automatically** or choose **Comma**.
+5. Import the data.
+
+If symbols still look wrong after the import, check that the file is the original export and wasn't opened and resaved in another program first.
+
+## Which columns of the Trading 212 CSV should I check first?
+
+Check four columns before you write any formula: `Action`, `Time`, `Total` and `Result`. The [column table in the export guide](/articles/how-to-export-trading-212-data#what-does-each-column-in-the-trading-212-csv-mean) explains every column; these are the ones that decide whether your totals are right.
+
+| Column | What to check |
+|---|---|
+| `Action` | The type of row, such as `Market buy`, `Market sell`, `Deposit` or a dividend action that starts with `Dividend`. Every total starts by filtering this column |
+| `Time` | The date and time of the event, recorded in UTC. Newer exports name the column `Time (UTC)`. Make sure your spreadsheet reads it as a date (right-aligned) and not as text |
+| `Total` | The cash that moved for the row, in your account currency, with fees already included |
+| `Result` | Trading 212's realised profit or loss on a sell. Blank on buys, dividends and deposits |
+
+If `Time` stays as text, add a helper column with `=DATEVALUE(LEFT(B2,10))` (assuming `Time` is in column B) and format it as a date. That keeps the date and drops the time of day.
+
+## How do I see Trading 212 dividends by month in a spreadsheet?
+
+Keep the rows whose `Action` starts with "Dividend" and add up `Total` by month. In a Trading 212 export, a dividend row's `Total` is the amount paid into your account, after any tax withheld at source, which sits in the `Withholding tax` column.
+
+**In Excel**, with the data loaded as a table:
+
+1. Select the table and choose **Insert → PivotTable**.
+2. Drag `Time` to Rows. If Excel doesn't group the dates for you, right-click a date and choose Group, then pick Months and Years.
+3. Drag `Total` to Values (set it to Sum).
+4. Drag `Action` to Filters and tick only the dividend actions.
+
+For a single figure, a formula works too. For example, total dividends for the whole file:
+
+```
+=SUMIFS(Table1[Total], Table1[Action], "Dividend*")
+```
+
+Replace `Table1` with your table's name, which Excel shows on the table tab of the ribbon when you click inside the data. The `*` matches every dividend action, whatever Trading 212 puts in the brackets.
+
+**In Google Sheets**, a QUERY formula does the same job. This example assumes the export's standard column order, with `Action` in A, `Time` in B and `Total` in N:
+
+```
+=QUERY(A:P, "select year(B), month(B)+1, sum(N) where A starts with 'Dividend' group by year(B), month(B)+1 label year(B) 'Year', month(B)+1 'Month', sum(N) 'Dividends'", 1)
+```
+
+QUERY counts months from 0, which is why the formula adds 1. Check your own header row first, because the column order has changed between export versions. Our [dividend tracker guide](/articles/trading-212-dividend-tracker) covers what to do with the totals once you have them.
+
+## How do I add up my Trading 212 fees in a spreadsheet?
+
+Sum each fee column on its own. The CSV has a column per type of cost, filled in only on the rows where it applied:
+
+| Column | What it holds |
+|---|---|
+| `Currency conversion fee` | The FX fee on trades in another currency |
+| `Stamp duty reserve tax` | UK stamp duty on purchases of UK shares |
+| `French transaction tax` | The tax on buying certain large French shares |
+| `Deposit fee` and `Charge amount` | Other charges, in some exports only |
+
+For example, the total FX fee in Excel:
+
+```
+=SUM(Table1[Currency conversion fee])
+```
+
+Check the matching `Currency (...)` column before adding a fee column up, so you don't mix currencies. These fees are already inside `Total`, so don't subtract them again when you work out what you spent. What each charge is and when it applies is in our guide to [Trading 212 fees](/articles/trading-212-fees-explained).
+
+## How do I work out realised profit per stock from the CSV?
+
+Add up the `Result` column for each `Ticker`, using only the sell rows. `Result` is Trading 212's own profit or loss on each sale, worked out against your average buy price.
+
+- **Excel:** a PivotTable with `Ticker` in Rows, `Result` in Values (Sum) and `Action` in Filters set to the sell actions.
+- **Google Sheets:** for example, with `Action` in A, `Ticker` in D and `Result` in L:
+
+```
+=QUERY(A:P, "select D, sum(L) where A contains 'sell' group by D label sum(L) 'Realised result'", 1)
+```
+
+The sum only covers the sales in your file. If you bought a share before the export starts, its earlier history is missing, so pull every year back to your first deposit. Our [trading history guide](/articles/trading-212-trading-history-analysis) shows how to turn the same column into a win rate, and the [profit and loss guide](/articles/trading-212-profit-and-loss-explained) explains how Trading 212 calculates `Result`.
+
+## What are the limits of doing it yourself in a spreadsheet?
+
+A spreadsheet works well for one clean file, but it gets fiddly as your history grows. These are the problems people run into most:
+
+- **The 12-month cap.** Each export covers at most 12 months, so a long history means several files pasted one under another, with no gap between date ranges.
+- **Duplicate rows.** Where two exports overlap, the same transaction appears twice. Remove duplicates using the `ID` column, which is Trading 212's reference for each transaction.
+- **Columns that move.** Trading 212 has added and reordered columns over the years, so files from different years may not line up when you paste them together, and formulas that use column letters break.
+- **Currencies.** `Price / share` is in the share's own currency (GBX for pence-priced UK shares), while `Total` is in your account currency. Mixing the two gives wrong totals.
+- **Stock splits.** A split changes your share count without a trade, so a spreadsheet that counts shares from buys and sells drifts after one.
+- **Updating.** Each new export means pasting again and checking that every formula still covers the new rows.
+
+Each fix is simple, but you repeat them every time you add a new export. For sums Vizvest doesn't do, such as unrealised gain or yield on cost, the [portfolio tracker guide](/articles/trading-212-portfolio-tracker#what-can-i-calculate-myself-from-my-trading-212-export) has worked examples.
+
+## When does a tool like Vizvest save time?
+
+Vizvest saves time once you have more than one export, or when you want the same totals every time without rebuilding formulas. You [upload your Trading 212 CSV files](/dashboard) and it:
+
+- merges several exports and removes overlapping transactions, so the 12-month cap stops mattering
+- shows realised profit per position, taken from Trading 212's own `Result` figures
+- totals dividends by month and quarter, net of the tax withheld at source
+- adds up currency conversion fees and withholding tax
+- gives each holding a page with its full buy, sell and dividend history
+- shows your trading activity as a day-by-day heatmap, with your win rate
+
+It's free, needs no account, and the file is processed in your browser and never uploaded. A spreadsheet is still the better choice for one-off calculations of your own, and nothing stops you from using both.
+
+## Summary
+
+- Don't double-click the CSV. Use **Data → From Text/CSV** in Excel (File Origin UTF-8 if symbols look wrong) or **File → Import** in Google Sheets.
+- Check `Action`, `Time`, `Total` and `Result` before writing formulas, and make sure `Time` is read as a date.
+- Dividends by month: filter `Action` for dividends and sum `Total` by month with a pivot table or QUERY.
+- Fees: sum each fee column separately. They're already included in `Total`.
+- Realised profit per stock: sum `Result` by `Ticker` on the sell rows.
+- With several exports, watch for duplicates, moved columns, currencies and splits, or let [Vizvest](/dashboard) merge the files for you.

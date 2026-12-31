@@ -1,12 +1,14 @@
 ---
-title: "Trading 212 Profit and Loss: Realised vs Unrealised"
-description: "Trading 212 profit and loss explained: realised vs unrealised, average price, the Result column, FX impact and why your return differs from your own maths."
+title: "Trading 212 Unrealised Result and Profit and Loss Explained"
+description: "What Unrealised Result means on Trading 212, how it differs from realised profit, the CSV Result column, average price and why your return looks off."
 date: "2026-12-08"
-lastModified: "2026-12-08"
+lastModified: "2026-12-31"
 author: "TRIP"
 tags: ["trading-212", "profit-and-loss", "returns", "analytics"]
 published: true
 faqs:
+  - question: "What does Unrealised Result mean on Trading 212?"
+    answer: "Unrealised Result is the profit or loss you would make on the investments you still hold if you sold them now, at today's prices. It compares what you paid for those shares with their current market value. It becomes realised profit, shown as the Result on the sell, only when you sell."
   - question: "What is the difference between realised and unrealised profit on Trading 212?"
     answer: "Realised profit is the gain or loss you locked in by selling shares. Unrealised profit is the paper gain or loss on shares you still hold, based on today's price and exchange rate. Unrealised profit changes every time the price moves, while realised profit is fixed once the sale settles."
   - question: "What does the Result column mean in a Trading 212 CSV export?"
@@ -15,13 +17,33 @@ faqs:
     answer: "Trading 212 uses a weighted average: the total cost of all the shares you hold divided by the number of shares. Selling part of a position does not change the average price of the shares you keep. Buying more at a different price moves the average up or down."
   - question: "Why is my Trading 212 return different from my own calculation?"
     answer: "The most common reasons are deposits and withdrawals being counted as gains or losses, dividends being left in or out, currency movements on foreign shares, and fees such as the FX fee or stamp duty. Different return methods, like simple, time-weighted and money-weighted, also give different answers for the same account."
-  - question: "Does Trading 212 include dividends in my return?"
-    answer: "A Trading 212 staff reply on the community forum says the realised profit in History reflects trade results only and excludes dividends and FX fees. To see your total return you need to add dividends back in yourself, or use a tool that shows dividends alongside realised profit."
   - question: "Can Vizvest show my unrealised profit?"
     answer: "No. Vizvest works from your CSV export and does not use a live price feed, so it shows realised profit, dividends, fees and deposits but not the current value of open positions. Check unrealised profit on each holding in the Trading 212 app."
 ---
 
-Trading 212 profit and loss comes in two parts. Realised profit is what you locked in by selling, and Trading 212 reports it on each sale in the Result column of your export. Unrealised profit is the paper gain on shares you still hold, based on today's price and exchange rate. Your total return is both of those, plus dividends, minus fees.
+Trading 212 profit and loss comes in two parts. Unrealised Result is the paper gain or loss on shares you still hold, based on today's price and exchange rate. Realised profit is what you locked in by selling, and Trading 212 reports it on each sale in the Result column of your export. Your total return is both of those, plus dividends, minus fees.
+
+---
+
+## What does Unrealised Result mean on Trading 212?
+
+Unrealised Result is the profit or loss you would make on the investments you still hold if you sold them now. Trading 212's [Portfolio Charts](https://helpcentre.trading212.com/hc/en-us/articles/22435640547613-Portfolio-Charts) article defines it as "the potential profit or loss of your current investments", worked out by comparing what you paid for the shares you own with today's market price. Nothing is locked in until you sell, so the figure moves whenever the price or the exchange rate moves.
+
+You see it in two places in the app:
+
+- **The Portfolio chart.** Trading 212 offers two chart types. Tap the **Gear** icon at the top of your Portfolio and switch **Include cash** off for the Unrealised Result chart, or on for the money-weighted rate of return (MWRR) chart.
+- **Each open position.** The Return on a holding is its unrealised result. On a share priced in another currency, tapping Return splits it into Gain/Loss and FX impact (covered further down).
+
+The two portfolio charts measure different things:
+
+| | Unrealised Result chart | MWRR chart |
+|---|---|---|
+| What it measures | Your open investments against the amount invested in them | Your whole account, cash included |
+| Deposits and withdrawals | Not counted | Counted, by size and timing |
+| Dividends, interest and fees | Not part of the figure, which looks only at open investments | Included in Total return |
+| Percentage shown | Unrealised result (%) | Rate of return |
+
+For example, if you hold 15 shares that cost you £900 in total and the price is now £75, the shares are worth £1,125. Your Unrealised Result is **+£225**, or 25% of the £900 invested. Sell them, and that £225 becomes realised profit, which Trading 212 records as the Result on the sell.
 
 ---
 
@@ -150,6 +172,8 @@ Now the three methods:
 
 All three are correct, because they answer different questions. If a tracker and your spreadsheet disagree, check which method each one uses before assuming one is wrong.
 
+The Rate of return on Trading 212's Portfolio tab is a money-weighted figure: its Portfolio Charts article says it is "adjusted for the size and timing of individual investments or withdrawals". Our guide to [Trading 212 rate of return](/articles/trading-212-rate-of-return) covers how it is worked out and why it can look far higher or lower than your total return.
+
 ---
 
 ## How do you calculate your total return on Trading 212?
@@ -194,7 +218,7 @@ Because Result is calculated by Trading 212 against your full history, the reali
 
 ## Summary
 
-- **Realised** P&L is locked in when you sell. Trading 212 reports it per sale in the Result column. **Unrealised** P&L is the paper gain on what you still hold.
+- **Unrealised Result** is the paper gain or loss on what you still hold, at today's prices. **Realised** P&L is locked in when you sell, and Trading 212 reports it per sale in the Result column.
 - Trading 212 uses a **weighted average price**. Partial sells do not change the average of the shares you keep.
 - On foreign shares, **FX impact** can turn a gain in dollars into a loss in pounds, and the 0.15% FX fee applies on conversions.
 - Your figure and the app's can differ because of **deposits, dividends, fees, currency and the return method**. Time-weighted and money-weighted returns answer different questions.

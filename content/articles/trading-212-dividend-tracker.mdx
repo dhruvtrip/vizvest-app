@@ -2,7 +2,7 @@
 title: "Free Trading 212 Dividend Tracker: Monthly & Yearly Income"
 description: "Track Trading 212 dividends for free: income by month, quarter, year and stock, gross and net totals, and growth year on year, all from your CSV export."
 date: "2026-04-21"
-lastModified: "2026-12-12"
+lastModified: "2026-12-31"
 author: "TRIP"
 tags: ["trading-212", "dividends", "dividend-tracker", "income-investing"]
 published: true
@@ -10,18 +10,18 @@ faqs:
   - question: "How do I see my total dividend income for the year on Trading 212?"
     answer: "Export your history for the year from Menu, History and the export icon, with dividends ticked. Then add up the dividend rows in a spreadsheet, or upload the CSV to a dividend tracker such as Vizvest, which totals them by month, quarter, year and stock."
   - question: "When do dividends get paid on Trading 212?"
-    answer: "Dividends are paid around the payment date the company or fund sets. Each payment appears in your History, and in your CSV export, as its own dividend row."
+    answer: "Trading 212 pays dividends on Invest and Stocks ISA accounts on the payment date the company or fund sets, as long as you held the shares before the ex-dividend date. Each payment appears in your History, and in your CSV export, as its own dividend row."
   - question: "Are dividends automatically reinvested on Trading 212?"
     answer: "Only if you have turned on dividend reinvestment. Otherwise dividends arrive as cash. For holdings in a Pie, reinvested dividends go towards the Pie's target allocation rather than back into the stock that paid them, so check the setting in your own account."
   - question: "Why is my Trading 212 dividend less than the amount announced?"
     answer: "Trading 212 credits dividends net of any tax withheld at source, and foreign dividends are converted into your account currency. Your CSV export shows the deducted amount in the Withholding tax column and the rate used in the Exchange rate column, so you can see the difference row by row."
-  - question: "How can I see which stocks pay me the most dividends?"
-    answer: "Trading 212 shows payments one at a time, so you need to total them by stock. Export your history with dividends ticked, then sum the Total column for each ticker in a spreadsheet, or upload the CSV to Vizvest, which shows your dividend income by stock."
-  - question: "How do I work out yield on cost for my Trading 212 dividends?"
-    answer: "Divide the dividends you received per share over the last 12 months by your average purchase price. If you paid £10 a share and now receive £1 a share a year, your yield on cost is 10 percent. Your CSV export has both the dividend rows and your buy prices."
+  - question: "How can I see total dividends per stock on Trading 212?"
+    answer: "The History screen lists payments one at a time, with no total per stock. You can ask Trading 212's AI Chat how much one stock has paid you, or export your history with dividends ticked and sum the Total column by ticker. Vizvest does that for every holding at once and shows your dividend income by stock."
+  - question: "Where do my Trading 212 dividends go?"
+    answer: "Into your account as cash, in your account's primary currency, unless dividend reinvestment is switched on. Trading 212 converts foreign dividends without an FX fee. You can see each payment under the Dividends tab of your History."
 ---
 
-A Trading 212 dividend tracker takes the dividend rows from your Trading 212 CSV export and adds them up by month, quarter, year and stock, showing the tax withheld at source. Trading 212 lists each payment in your History but gives no full income breakdown. Export your history with dividends included, then upload it to a tracker or a spreadsheet.
+A Trading 212 dividend tracker takes the dividend rows from your Trading 212 CSV export and adds them up by month, quarter, year and stock, showing the tax withheld at source. Trading 212 lists each payment in your History but shows no income breakdown on screen. Export your history with dividends included, then upload it to a tracker or a spreadsheet.
 
 ---
 
@@ -51,6 +51,46 @@ The app's behaviour has changed over time, so check the setting in your own acco
 
 ---
 
+## Where do my Trading 212 dividends go?
+
+Trading 212 dividends go into your account as cash, in your account's primary currency, unless you have switched dividend reinvestment on. According to Trading 212's article on [how you receive dividends](https://helpcentre.trading212.com/hc/en-us/articles/360007327218-How-can-I-receive-dividends-Invest-Stocks-ISA):
+
+- **When:** on the payment date, for Invest and Stocks ISA accounts.
+- **Who qualifies:** you must have bought the shares before the ex-dividend date. Shares bought on or after that date don't receive that dividend, but you can sell after it and still be paid.
+- **Currency:** the dividend arrives in the share's currency and is converted into your primary currency without an FX fee.
+- **Fractional shares:** you receive the dividend on the fraction you own, rounded to the nearest penny.
+- **Amount:** the payment is net of any tax withheld at source, which your CSV shows in the **Withholding tax** column.
+
+If a dividend seems to be missing, check where reinvestment sent it. With reinvestment on, the cash buys more shares straight away, so your cash balance doesn't change, but the payment still appears in your History and your export.
+
+---
+
+## How do I see my dividends on Trading 212?
+
+Open **Menu → History** and choose the **Dividends** tab, which lists each payment you have received. Trading 212 mentions this tab in its article on [how fund distributions appear](https://helpcentre.trading212.com/hc/en-us/articles/40477269538845-How-do-mutual-fund-distributions-appear-in-my-account-and-statements). There are three other ways to see your dividends:
+
+| Where | What it shows |
+|---|---|
+| **AI Chat** in the app | Answers questions such as "How much dividend income have I received this year?" with gross, tax withheld and net figures, for Invest, ISA and SIPP accounts ([help centre](https://helpcentre.trading212.com/hc/en-us/articles/38710364614685-What-can-I-ask-AI-Chat-about-my-account-history)) |
+| **Monthly statement** (PDF) | Positions, account value and payments for the month, under **Menu → Documents** ([list of documents](https://helpcentre.trading212.com/hc/en-us/articles/11700508002845-What-documents-can-I-get-from-Trading-212)) |
+| **CSV export** | Every dividend as a row with shares, amount per share, withholding tax and exchange rate, ready to total |
+
+The History tab and the statements show payments, not trends. For monthly, yearly and per-stock totals you need the CSV.
+
+---
+
+## How can I see total dividends per stock on Trading 212?
+
+The Trading 212 History screen lists dividends one payment at a time, with no running total for each stock. You have three ways to get one:
+
+1. **Ask AI Chat.** Trading 212's AI Chat answers questions like "How much has Apple paid me in dividends overall?", one stock at a time.
+2. **Use a spreadsheet.** Export your history with dividends ticked, filter the dividend rows and build a pivot table that sums **Total** by **Ticker**. **Total** is the net amount after withholding tax.
+3. **Use Vizvest.** [Upload the CSV](/dashboard) and the Dividends view shows your income by stock. Each holding's own page shows the net dividends it has paid you, the number of payments, and its full buy, sell and dividend history.
+
+The spreadsheet and Vizvest both rely on a complete export. If your files skip a year, that year's dividends are missing from the totals.
+
+---
+
 ## What dividend data does Trading 212 show you, and what is missing?
 
 Trading 212 shows each payment as it arrives, but not the totals and trends a dividend investor needs.
@@ -58,8 +98,9 @@ Trading 212 shows each payment as it arrives, but not the totals and trends a di
 | Question | In the Trading 212 app? |
 |---|---|
 | Which stock paid me, and how much? | Yes, one payment at a time in History |
-| How much did I get this month, quarter or year? | Not as a total |
-| Which holdings pay me the most over time? | No |
+| How much did I get this month, quarter or year? | Not on screen; you can ask AI Chat |
+| How much has one stock paid me in total? | Not on screen; you can ask AI Chat, one stock at a time |
+| Which holdings pay me the most over time? | No ranking |
 | Is my income growing year on year? | No |
 | How much withholding tax was taken in total? | No |
 
@@ -167,7 +208,7 @@ Export your history for the year from Menu, History and the export icon, with di
 
 ### When do dividends get paid on Trading 212?
 
-Dividends are paid around the payment date the company or fund sets. Each payment appears in your History, and in your CSV export, as its own dividend row.
+Trading 212 pays dividends on Invest and Stocks ISA accounts on the payment date the company or fund sets, as long as you held the shares before the ex-dividend date. Each payment appears in your History, and in your CSV export, as its own dividend row.
 
 ### Are dividends automatically reinvested on Trading 212?
 
@@ -177,10 +218,10 @@ Only if you have turned on dividend reinvestment. Otherwise dividends arrive as 
 
 Trading 212 credits dividends net of any tax withheld at source, and foreign dividends are converted into your account currency. Your CSV export shows the deducted amount in the Withholding tax column and the rate used in the Exchange rate column, so you can see the difference row by row.
 
-### How can I see which stocks pay me the most dividends?
+### How can I see total dividends per stock on Trading 212?
 
-Trading 212 shows payments one at a time, so you need to total them by stock. Export your history with dividends ticked, then sum the Total column for each ticker in a spreadsheet, or [upload the CSV to Vizvest](/dashboard), which shows your dividend income by stock.
+The History screen lists payments one at a time, with no total per stock. You can ask Trading 212's AI Chat how much one stock has paid you, or export your history with dividends ticked and sum the Total column by ticker. [Vizvest](/dashboard) does that for every holding at once and shows your dividend income by stock.
 
-### How do I work out yield on cost for my Trading 212 dividends?
+### Where do my Trading 212 dividends go?
 
-Divide the dividends you received per share over the last 12 months by your average purchase price. If you paid £10 a share and now receive £1 a share a year, your yield on cost is 10%. Your CSV export has both the dividend rows and your buy prices.
+Into your account as cash, in your account's primary currency, unless dividend reinvestment is switched on. Trading 212 converts foreign dividends without an FX fee. You can see each payment under the Dividends tab of your History.

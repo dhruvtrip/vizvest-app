@@ -1,27 +1,27 @@
 ---
-title: "Trading 212 Fees and Charges: Commission, FX Fee and More"
-description: "Trading 212 fees and charges explained: no commission, a 0.15% FX fee, a 0.7% card fee over £2,000 and fund costs, plus how to total every fee in your CSV."
+title: "Trading 212 Charges and Fees: Every Cost Explained"
+description: "Trading 212 charges and fees: no commission, a 0.15% FX fee, 0.7% on card deposits over £2,000, stamp duty, spreads and ISA costs, and how to total them."
 date: "2026-11-17"
-lastModified: "2026-12-12"
+lastModified: "2026-12-31"
 author: "TRIP"
 tags: ["trading-212", "fees", "costs", "csv"]
 published: true
 faqs:
-  - question: "Is Trading 212 really free?"
-    answer: "Trading 212 charges no commission and no custody fee on Invest, Stocks and Shares ISA and SIPP accounts. You still pay a 0.15% FX fee on trades in another currency, government transaction taxes such as 0.5% UK stamp duty, and a 0.7% fee on card deposits once you pass £2,000 in total. Fund charges and spreads are indirect costs on top."
+  - question: "What does Trading 212 charge?"
+    answer: "On Invest, Stocks and Shares ISA and SIPP accounts, Trading 212 charges no commission and no custody fee. The only fee it charges itself is a 0.15% FX fee on trades in another currency. You may also pay transaction taxes such as 0.5% UK stamp duty, and a 0.7% fee on card deposits once your total deposits pass £2,000."
   - question: "What is the Trading 212 FX fee?"
     answer: "It is 0.15% of the trade value, charged when you buy or sell an asset priced in a different currency from the one you pay with, or when you convert cash between currencies. It is not charged on dividends, and it does apply to trades made through pies."
-  - question: "Does Trading 212 charge stamp duty?"
-    answer: "Trading 212 collects UK Stamp Duty Reserve Tax of 0.5% when you buy shares listed on the London Stock Exchange. It is a government tax, not a Trading 212 fee. ETFs, gilts and bonds are exempt, and so are most AIM shares."
-  - question: "Does Trading 212 charge for deposits?"
-    answer: "Bank transfers are free. Card deposits and other non-bank-transfer methods are free until your total deposits reach £2,000, then a 0.7% fee applies to the amount above that. Trading 212 shows the fee before you confirm the deposit."
-  - question: "How do I see how much I have paid in Trading 212 fees?"
-    answer: "Generate the annual costs and charges statement in the app under Documents, then Account statements, then Costs and charges. You can also export your history as CSV and add up the fee columns, such as Currency conversion fee and Stamp duty reserve tax."
-  - question: "Does Trading 212 charge ETF fees?"
-    answer: "No. Trading 212 does not add a fee for holding ETFs. Each ETF has its own ongoing charge set by the fund provider, which is taken inside the fund and shows up in the ETF's price rather than as a charge in your account."
+  - question: "Does Trading 212 charge a spread?"
+    answer: "Trading 212 does not charge a spread as a fee on Invest and ISA trades. Fractional orders are filled at the whole-share price on the reference exchange with no spread applied, while whole-share market orders fill at the best available ask or bid, so you pay the market's own gap. CFD and crypto prices do include a spread."
+  - question: "Are there fees on a Trading 212 ISA?"
+    answer: "A Trading 212 Stocks and Shares ISA has the same fees as an Invest account: no commission, no custody fee and a 0.15% FX fee on trades in another currency. Card deposits cost 0.7% once your total deposits pass £2,000, and UK stamp duty applies to London-listed share purchases."
+  - question: "Does Trading 212 charge for deposits or withdrawals?"
+    answer: "Withdrawals are free, though the receiving bank may charge its own fee. Bank transfer deposits are free. Card deposits and similar methods are free until your total deposits reach £2,000, then a 0.7% fee applies to the amount above that, shown before you confirm."
+  - question: "Do you pay stamp duty on ETFs on Trading 212?"
+    answer: "No. Trading 212 charges 0.5% UK stamp duty only on purchases of shares listed on the London Stock Exchange, and gilts, bonds and ETFs are exempt. Trading 212 lists the £1.50 PTM levy, on trades over £10,000, only for London Stock Exchange stocks."
 ---
 
-Trading 212 charges no commission and no custody fee on Invest and ISA accounts, so its fees are low but not zero. The main charge is a 0.15% FX fee whenever you trade something priced in another currency. On top of that you pay government taxes like 0.5% UK stamp duty, a 0.7% fee on card deposits after the first £2,000, and the ongoing charges built into any ETF you hold.
+Trading 212 charges no commission and no custody fee on Invest, ISA and SIPP accounts, and withdrawals are free, so its fees are low but not zero. The main charge is a 0.15% FX fee whenever you trade something priced in another currency. On top of that you may pay government charges like 0.5% UK stamp duty, a 0.7% fee on card deposits after the first £2,000, and the ongoing charges built into any ETF you hold.
 
 ---
 
@@ -37,25 +37,28 @@ Trading 212's help centre lists the fees for [Invest, ISA and SIPP accounts](htt
 
 Everything else on this page is either a tax Trading 212 passes on, a payment fee, or a cost that sits inside the price of what you buy. Trading 212 shows the expected costs on the review order screen before you confirm a trade, and it publishes a yearly costs and charges report, but these costs are easy to miss when you only look at the commission line.
 
-## Trading 212 fees and charges at a glance
+## Trading 212 charges and fees at a glance
 
-Here's every cost a typical UK investor on Trading 212 might pay, how much it is, when it applies and where it appears in your CSV export.
+Here's every cost a typical UK investor on Trading 212 might pay, how much it is, when it applies and where it appears in your CSV export. The first block covers Invest, Stocks and Shares ISA and SIPP accounts. The last two rows are separate products with their own fees.
 
 | Cost | Amount | When it applies | Where it shows in the CSV |
 |---|---|---|---|
-| Commission | Free | Every trade in Invest and ISA | Not applicable |
+| Commission | Free | Every trade in Invest, ISA and SIPP | Not applicable |
 | Custody fee | Free | Holding investments | Not applicable |
 | FX fee | 0.15% of the trade value | Trading an asset in a different currency from the one you pay with, or converting cash | `Currency conversion fee` |
 | UK Stamp Duty Reserve Tax | 0.5% of the purchase | Buying London Stock Exchange shares (not ETFs, gilts, bonds or most AIM shares) | `Stamp duty reserve tax` |
-| PTM levy | £1.50 | UK share trades worth more than £10,000 | No dedicated column confirmed |
+| PTM levy | £1.50 per trade | Buying or selling London Stock Exchange shares in orders over £10,000 | No dedicated column confirmed |
 | French Financial Transaction Tax | 0.4% of the purchase | Buying shares of French companies worth over €1bn | `French transaction tax` (older exports) |
-| US regulatory fees (FINRA, SEC) | Fractions of a cent per share | Selling US shares | `Transaction fee` or `Finra fee` in some exports |
+| US regulatory fees (SEC, FINRA) | A tiny share of the sale | Selling US shares | `Transaction fee` or `Finra fee` in some exports |
 | Card deposit fee | 0.7% of the amount above £2,000 | Card and other non-bank-transfer deposits once your total deposits pass £2,000 | Not a fee column; check the costs and charges report |
+| Withdrawal fee | Free | Any withdrawal (your bank may charge its own fee) | Not applicable |
 | ETF ongoing charge | Set by each fund | While you hold an ETF | Not in the CSV (taken inside the fund) |
-| Spread | Market price gap | Every trade | Not in the CSV (part of the price) |
+| Spread | No spread on fractional orders; the market's buy and sell gap on whole-share market orders | Every trade | Not in the CSV (part of the price) |
 | Withholding tax | Depends on the country | Dividends from foreign companies | `Withholding tax` |
+| CFD account (a different product) | 0.5% FX fee, dynamic spreads and overnight interest | Leveraged CFD trading only, not Invest or ISA | Separate account |
+| 212 Crypto (a different product) | No commission; a spread built into the price | Crypto account for residents of most [EEA countries](https://helpcentre.trading212.com/hc/en-us/articles/30718068295837-Can-I-open-a-Trading-212-Crypto-account), not the UK | Separate account |
 
-Withholding tax isn't a Trading 212 fee, but it's the biggest cost many dividend investors pay, so it belongs in any honest total. Column names vary between export versions (more on that below).
+Withholding tax isn't a Trading 212 fee, but it's the biggest cost many dividend investors pay, so it belongs in any honest total. The CFD fees come from Trading 212's [CFD account fees](https://helpcentre.trading212.com/hc/en-us/articles/11471872562461-What-are-the-fees-in-the-CFD-account) page and the crypto fees from its [crypto trading fees](https://helpcentre.trading212.com/hc/en-us/articles/30752021087005-What-fees-does-Trading-212-charge-for-crypto-trading) page; the rest of this guide is about Invest and ISA accounts. Column names vary between export versions (more on that below).
 
 ## How much is the Trading 212 FX fee?
 
@@ -79,11 +82,22 @@ Trading 212's page on [stock exchange fees](https://helpcentre.trading212.com/hc
 - **Paid on buys only.** You don't pay stamp duty when you sell.
 - **ETFs, gilts and bonds are exempt.** Buying a London-listed ETF carries no stamp duty.
 - **Most AIM shares are exempt.** Shares on the London Stock Exchange's growth market usually don't carry SDRT.
-- **The PTM levy.** A flat £1.50 charge from the Panel on Takeovers and Mergers applies to UK share trades worth more than £10,000.
+- **The PTM levy.** A flat £1.50 charge from the Panel on Takeovers and Mergers applies to London Stock Exchange share orders over £10,000, on both buys and sells.
 
 Other countries have their own transaction taxes. Trading 212 lists the **French Financial Transaction Tax at 0.4%**, charged when you buy shares of French companies with a market value above €1bn. Any tax that applies to a specific stock appears on the review order screen before you confirm.
 
-US shares don't carry a stamp duty, but small regulatory fees from FINRA and the SEC are passed on when you sell. Trading 212 lists the FINRA fee at $0.000195 per share sold, so it's negligible unless you trade thousands of shares.
+US shares don't carry a stamp duty, but a small SEC transaction fee is passed on when you sell. Trading 212's help pages disagree on the FINRA fee: the [stock exchange fees](https://helpcentre.trading212.com/hc/en-us/articles/360007081637-What-are-the-applicable-stock-exchange-fees) page says none is currently charged, while the [Invest, ISA and SIPP fees](https://helpcentre.trading212.com/hc/en-us/articles/11471996799517-What-are-the-fees-in-the-Invest-ISAs-and-SIPP) page still lists $0.000195 per share sold. Either way, these fees are negligible unless you sell thousands of shares.
+
+## Do you pay stamp duty or the PTM levy on ETFs?
+
+You don't pay stamp duty on ETFs bought through Trading 212. Its [stock exchange fees](https://helpcentre.trading212.com/hc/en-us/articles/360007081637-What-are-the-applicable-stock-exchange-fees) page says there's no stamp duty on gilts, bonds or ETFs, so the 0.5% charge only applies to London-listed company shares.
+
+The PTM levy is less clear-cut. Trading 212 lists the £1.50 levy, on orders over £10,000, under London Stock Exchange stocks, and it doesn't mention ETFs either way. If you're placing an ETF order above £10,000, look at the **Review order** screen: Trading 212 shows every exchange fee and transaction tax there before you confirm.
+
+Two charges still apply to ETFs:
+
+- **The FX fee**, if the ETF is priced in a different currency from your account. A USD-priced ETF bought from a GBP account pays 0.15% each way, while a GBP-priced ETF doesn't.
+- **The fund's ongoing charge**, which the provider takes inside the fund (more on that below).
 
 ## What are Trading 212 deposit fees?
 
@@ -93,13 +107,40 @@ Trading 212's article on [fees for funding your account](https://helpcentre.trad
 
 To avoid it, switch to bank transfers once you're near £2,000 in total deposits. On a £500 monthly card deposit, 0.7% is £3.50 a month, or £42 a year, for no benefit.
 
+## Does Trading 212 charge withdrawal fees?
+
+No, Trading 212 doesn't charge withdrawal fees. Its [withdrawal fees](https://helpcentre.trading212.com/hc/en-us/articles/11472022690973-What-are-the-withdrawal-fees) page says it charges nothing for processing payments, though the receiving bank may take its own fee. Its page on deposit fees says the same: all withdrawals remain free.
+
+## Are there fees on a Trading 212 ISA?
+
+A Trading 212 Stocks and Shares ISA has the same fees as an Invest account: no commission, no custody fee and a 0.15% FX fee on trades in another currency. Trading 212's [fees page for Invest, ISAs and SIPP](https://helpcentre.trading212.com/hc/en-us/articles/11471996799517-What-are-the-fees-in-the-Invest-ISAs-and-SIPP) puts it plainly: the FX fee is the only fee it can charge on those accounts.
+
+The other costs on this page apply to an ISA in the same way:
+
+- **Card deposits** cost 0.7% once your total deposits pass £2,000, under the [Invest and ISA funding conditions](https://helpcentre.trading212.com/hc/en-us/articles/360016785858-Invest-ISA-Account-Funding-Conditions-). Bank transfers stay free.
+- **Stamp duty and the PTM levy** are collected on London-listed shares, as they would be in any account.
+- **ETF ongoing charges** are taken inside each fund, not by Trading 212.
+
+So holding a GBP-priced ETF in a Trading 212 ISA, funded by bank transfer, costs nothing in Trading 212 fees.
+
+## Does Trading 212 charge a spread?
+
+Trading 212 doesn't charge a spread as a fee on Invest and ISA trades, but you can still pay the market's spread. How much depends on how your order is filled:
+
+- **Fractional orders** are filled internally at the price of whole shares on the reference exchange, and Trading 212's [fractional shares](https://helpcentre.trading212.com/hc/en-us/articles/9511997937437-Can-I-trade-with-fractional-shares) page says no spread is applied.
+- **Whole-share market orders** fill at the best available ask price when you buy and the best available bid price when you sell, according to its [market orders](https://helpcentre.trading212.com/hc/en-us/articles/360007081257-Market-Orders) page. The gap between the two is a market cost, not a Trading 212 fee.
+- **Extended hours.** Outside regular US hours, Trading 212's [24/5 trading](https://helpcentre.trading212.com/hc/en-us/articles/13574400364445-24-5-Trading-Invest-Stocks-ISA) page warns of bigger differences between buy and sell prices.
+- **CFD and crypto accounts** are different. There the spread is part of what you pay: CFD spreads are dynamic, and crypto prices have a spread built in.
+
+Large US and UK shares usually have tiny spreads during market hours. Small companies can have much wider ones. A limit order lets you set the price you're willing to pay.
+
 ## What other costs aren't Trading 212 fees?
 
-Two costs never show up as a fee in your account but still reduce your return: the ongoing charge of any fund you hold, and the spread between buying and selling prices.
+Some costs never show up as a fee in your account but still reduce your return. The main one is the ongoing charge of any fund you hold.
 
 **ETF ongoing charges.** Every ETF has an ongoing charge (sometimes called the OCF or TER), set by the fund provider and listed in the fund's key information document. Trading 212 doesn't take it. The fund deducts it from its own assets, so it shows up as a slightly lower price rather than a line in your history. A 0.07% ongoing charge on £10,000 is about £7 a year, and it's taken whether the fund goes up or down.
 
-**The spread.** Every share has a buy price and a slightly lower sell price. The difference is a market cost, not a broker fee, but you pay it each time you trade. Large US and UK shares usually have tiny spreads. Small companies and trades outside market hours can have much wider ones.
+**The spread.** On whole-share market orders you buy at the ask and sell at the bid, as explained above. It never appears as a line in your history or your CSV.
 
 **Interest on cash.** This isn't a fee, but it changes what idle money costs you. Trading 212 pays [interest on uninvested cash](https://helpcentre.trading212.com/hc/en-us/articles/15475153380637-What-is-interest-on-cash) if you opt in, so cash waiting to be invested still earns interest.
 
@@ -113,7 +154,7 @@ Assume £1 buys $1.30 throughout, to keep the arithmetic simple.
 2. **FX fee on the buy.** 0.15% of £769.23 is £1.15. Total paid: £770.38.
 3. **Hold.** No custody fee. The shares rise to $1,100.
 4. **Sell.** $1,100 converts to £846.15.
-5. **FX fee on the sell.** 0.15% of £846.15 is £1.27, plus a FINRA fee of a fraction of a cent. You receive about £844.88.
+5. **FX fee on the sell.** 0.15% of £846.15 is £1.27, plus a tiny US regulatory fee on the sale. You receive about £844.88.
 
 Total fees for the round trip: about **£2.42**, or roughly 0.3% of the amount invested. Here's how the same £770 compares across three common choices:
 
@@ -174,6 +215,7 @@ You can avoid or reduce most Trading 212 fees with a few habits. The biggest sav
 
 - Trading 212 charges no commission or custody fee. The only trading fee it charges itself is 0.15% FX on trades in another currency.
 - Governments add transaction taxes: 0.5% UK stamp duty on LSE share purchases (not ETFs), the £1.50 PTM levy over £10,000, and 0.4% on large French companies.
-- Card deposits cost 0.7% once your total deposits pass £2,000. Bank transfers are free.
-- ETF ongoing charges and spreads are real costs that never appear as a fee line.
+- Card deposits cost 0.7% once your total deposits pass £2,000. Bank transfers and withdrawals are free.
+- A Stocks and Shares ISA has the same fees as an Invest account. ETFs carry no stamp duty.
+- Trading 212 adds no spread of its own, but whole-share market orders pay the market's spread, and ETF ongoing charges are taken inside each fund. Neither appears as a fee line.
 - Your CSV export records each fee in its own column. Total them in a spreadsheet, use the costs and charges statement, or upload your files to Vizvest to see your currency fees and withholding tax in one place.

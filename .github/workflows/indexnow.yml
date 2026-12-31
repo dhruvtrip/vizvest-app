@@ -1,0 +1,21 @@
+name: IndexNow
+
+# Scheduled guides go live at 00:00 UTC on their date (usually a Tuesday).
+# An hour later, tell IndexNow search engines about every URL in the sitemap.
+on:
+  schedule:
+    - cron: '0 1 * * 2'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/indexnow.mjs

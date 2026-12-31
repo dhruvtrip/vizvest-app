@@ -1,0 +1,157 @@
+---
+title: "Trading 212 Rate of Return Explained (MWRR)"
+description: "Trading 212 rate of return explained: what the money-weighted % measures, why it differs from Return in pounds, and how to check it with your CSV export."
+date: "2027-01-05"
+lastModified: "2027-01-05"
+author: "TRIP"
+tags: ["trading-212", "rate-of-return", "mwrr", "returns", "performance"]
+published: true
+faqs:
+  - question: "What is rate of return on Trading 212?"
+    answer: "Rate of return on Trading 212 is a money-weighted rate of return (MWRR). It shows how much your money grew or shrank as a percentage, adjusted for the size and timing of every deposit and withdrawal, so older and larger amounts count for more than recent or small ones."
+  - question: "Why is my Trading 212 rate of return different from my return?"
+    answer: "Return is an amount in pounds, while Rate of return is a percentage that weights each pound by how long it was invested. If much of your money arrived recently, the percentage and Return divided by your deposits will not match. Both figures follow the time period selected on the chart."
+  - question: "Why is my Trading 212 rate of return high but my return in pounds low?"
+    answer: "Usually because only a small amount was invested for most of the period. The percentage describes how that money did over time, but the pounds you made depend on how much was actually invested on average, which can be far less than your balance today."
+  - question: "Is the Trading 212 rate of return annualised?"
+    answer: "Trading 212's help centre doesn't say whether the figure is annualised. It says the return metrics follow the time interval selected on the chart. To compare it with your own calculation, check a period of about one year, where an annual and a period figure are the same."
+  - question: "How do I calculate my Trading 212 rate of return myself?"
+    answer: "List every deposit as a negative amount and every withdrawal as a positive amount with its date, add today's account value as a positive amount dated today, and use the XIRR function in Excel or Google Sheets. Your Trading 212 CSV export contains the dated deposits and withdrawals."
+  - question: "What is the difference between MWRR and TWRR?"
+    answer: "MWRR (money-weighted) measures how your own money did, including when you added or took it out. TWRR (time-weighted) strips out deposits and withdrawals to show how the investments themselves performed. Trading 212 uses MWRR for Rate of return."
+---
+
+Rate of return on Trading 212 is a **money-weighted rate of return (MWRR)**: the percentage your money grew or shrank, adjusted for the size and timing of every deposit and withdrawal. Return is the profit or loss in pounds. The two often disagree because the percentage weights each pound by how long it was invested.
+
+---
+
+## What is rate of return on Trading 212?
+
+Rate of return is the percentage growth or loss of your account, worked out with a money-weighted method that takes into account when and how much you deposited or withdrew. Trading 212's [Portfolio Charts help article](https://helpcentre.trading212.com/hc/en-us/articles/22435640547613-Portfolio-Charts) describes it as "adjusted for the size and timing of individual investments or withdrawals" and adds that "older and larger investments have a greater impact on your rate of return than recent or smaller ones".
+
+The same figure appears in two places:
+
+- **Portfolio tab**, when the MWRR chart is shown.
+- **Each pie**, where Trading 212 also shows a Rate of return. Our [Trading 212 pie performance guide](/articles/trading-212-pie-performance) covers what the pie figures include.
+
+A money-weighted return is the same calculation as an internal rate of return (IRR). Trading 212's [Learn article on MWRR and TWRR](https://www.trading212.com/learn/investing-101/money-weighted-rate-of-return-mwrr-vs-time-weighted-rate-of-return-twrr) says there is no difference in the underlying method, and that the XIRR function in Excel can calculate it.
+
+---
+
+## What is the difference between Return and Rate of return on Trading 212?
+
+Return is an amount of money, and Rate of return is a timing-adjusted percentage. They answer different questions:
+
+| Figure | Unit | What it answers |
+|---|---|---|
+| Return | £ | How much have I made or lost? |
+| Rate of return | % | How well did my money do, given when I put it in? |
+| Net deposits | £ | How much have I paid in, minus what I took out? |
+
+On the Portfolio tab with the MWRR chart shown, Trading 212 says Return covers your whole account: investment performance, dividends, interest on cash and share lending, FX fees, government taxes and free share bonuses, among other items ([Portfolio Charts](https://helpcentre.trading212.com/hc/en-us/articles/22435640547613-Portfolio-Charts)). So Return in pounds already includes dividends and costs, which a price gain alone would not.
+
+Both figures follow the chart period. When Trading 212 launched the new Portfolio screen in January 2025, it said "your return metrics are now based on the time interval selected in the chart" ([Trading 212 Community announcement](https://community.trading212.com/t/improved-portfolio-screen-better-return-calculations-mwrr-cash-widget-and-more/80132)). Compare a percentage and an amount only when they cover the same period.
+
+---
+
+## Why is my Trading 212 rate of return high but my return in pounds low?
+
+A high percentage with a small profit in pounds usually means only a little money was invested for most of the period. The percentage describes how your money did over time. The pounds depend on how much was actually invested on average, which can be far less than your balance today. This is behind the regular "How is 10.5% only £331?" threads on Reddit.
+
+### Worked example: a small start and a big top-up
+
+These are illustrative numbers for one calendar year, not real account data.
+
+1. On 1 January you deposit **£1,000** and invest it.
+2. By 1 July it has grown 30% to **£1,300**.
+3. On 1 July you deposit **£9,000**. The account is now £10,300.
+4. In the second half of the year everything rises 2%. On 31 December the account is worth **£10,506**.
+
+| Measure | Working | Result |
+|---|---|---|
+| Return in pounds | £10,506 − £10,000 deposited | **+£506** |
+| Return ÷ net deposits | £506 ÷ £10,000 | **5.1%** |
+| Money-weighted rate of return | The annual rate r where £1,000 × (1 + r) + £9,000 × √(1 + r) = £10,506 | **about 9.4%** |
+| How the investments did (time-weighted) | 1.30 × 1.02 | **32.6%** |
+
+Why the money-weighted figure lands at about 9.4%:
+
+- **£1,000 was invested for the whole year** and £9,000 for only half of it. On average, about £5,500 was invested (£1,000 + £9,000 × 0.5).
+- **£506 is about 9% of £5,500.** That is roughly what the money-weighted figure says.
+- **Dividing by all £10,000** treats the July deposit as if it had been invested since January, so 5.1% understates how your money did.
+- **The holdings themselves rose 32.6%**, but most of your money missed the strong first half.
+
+All four numbers are correct. They describe different things, so a big gap between them is not an error on Trading 212's side.
+
+---
+
+## Why can Trading 212's rate of return look wrong?
+
+The rate of return can look wrong when deposits and withdrawals are large compared with the account, because the money-weighted method is built to react to them. The Learn article says MWRR will be higher if you add money before strong returns, and lower if you add money before a fall.
+
+Common causes:
+
+1. **Large recent deposits.** As in the example, a big top-up changes how much each period counts.
+2. **Short chart periods.** Over a week or a month, a few pounds of gain on a small balance can produce a large percentage swing.
+3. **Transfers in.** Shares moved in from another broker arrive without a matching cash deposit, which makes the percentage hard to read. A community thread on [rate of return after a portfolio transfer](https://community.trading212.com/t/total-return-and-rate-of-return-following-portfolio-transfer/88212) shows how confusing this can look.
+4. **Cash in the account.** With the MWRR chart, Value and Return cover your whole account, cash included, so uninvested cash and interest affect the result.
+5. **Comparing with a different method.** A fund factsheet or an index uses a time-weighted return, which ignores your deposits. The P&L guide's section on [simple, time-weighted and money-weighted returns](/articles/trading-212-profit-and-loss-explained) shows a case where they point in opposite directions.
+
+Currency moves also feed into Return for shares priced in another currency. Our [Trading 212 currency guide](/articles/trading-212-currency-impact-on-returns) explains FX impact.
+
+---
+
+## How do I switch between Rate of return and Unrealised Result?
+
+Switch with the Include cash toggle: tap the **Gear icon** at the top of your Portfolio, then set **Include cash** to **On** for the MWRR chart (Rate of return) or **Off** for the Unrealised Result chart, according to the [Portfolio Charts](https://helpcentre.trading212.com/hc/en-us/articles/22435640547613-Portfolio-Charts) article. The same menu lets you show Amount invested or Net deposits.
+
+The two charts show different Return values:
+
+| Chart | Return means | Includes cash? |
+|---|---|---|
+| MWRR (Include cash on) | Total profit or loss from all account activity, with Rate of return as a % | Yes |
+| Unrealised Result (Include cash off) | Potential profit or loss on the investments you hold now, if you sold today | No |
+
+If your Return changed when you switched views, this toggle is the reason. Our [Trading 212 profit and loss guide](/articles/trading-212-profit-and-loss-explained) covers Unrealised Result in detail.
+
+---
+
+## Is the Trading 212 rate of return annualised?
+
+Trading 212's help centre doesn't say whether Rate of return is annualised. Its January 2025 announcement says the return metrics follow the chart interval you select, such as a week, a month or a year.
+
+The XIRR function you would use to check the figure returns an annual rate. Over a period of about one year, an annual rate and a rate for the period are the same, so a one-year window is the fairest comparison. Over shorter or longer periods the two can differ, and that gap says nothing about whether either number is wrong.
+
+---
+
+## How do I check my Trading 212 rate of return with my CSV export?
+
+You can rebuild a money-weighted return from the dated deposits and withdrawals in your export plus today's account value from the app. Use XIRR, which Trading 212's Learn article names for MWRR.
+
+1. **Export your full history** from **Menu → History → export icon**, with every category ticked. Each export covers up to 12 months, so download several files to reach your first deposit. Our [Trading 212 CSV export guide](/articles/how-to-export-trading-212-data) has the steps.
+2. **Filter the `Action` column** for `Deposit` and `Withdrawal` rows.
+3. **Enter each deposit as a negative amount** and **each withdrawal as a positive amount**, with the date from the `Time` column.
+4. **Add today's account value** from the app as a positive amount dated today. With Include cash on, Value covers investments and cash.
+5. **Run `=XIRR(amounts, dates)`** in Excel or Google Sheets.
+
+| Cash flow | Sign in XIRR | Where it comes from |
+|---|---|---|
+| Deposit | Negative | `Deposit` rows, `Total` column |
+| Withdrawal | Positive | `Withdrawal` rows, `Total` column |
+| Account value today | Positive, dated today | Trading 212 app |
+
+Dividends, interest and fees don't need their own rows here. They stay inside the account, so they are already in today's value.
+
+Expect a small difference from the app. Trading 212 doesn't publish its exact method, and your spreadsheet may use a different period or value date.
+
+Vizvest doesn't calculate a rate of return, because it has no live prices and so no current account value. What it does show from the same export is your deposits, realised profit per position, dividends net of withholding tax and currency conversion fees. Those are the parts of Return that come from finished activity, and you can check them against your own records without your file leaving the browser.
+
+---
+
+## Summary
+
+- **Rate of return** on Trading 212 is a money-weighted percentage (MWRR), adjusted for the size and timing of deposits and withdrawals.
+- **Return** is the profit or loss in pounds. On the Portfolio MWRR chart it covers dividends, interest, fees and more, not just price moves.
+- **A high % with a low £ figure** usually means little money was invested for most of the period.
+- **Both figures follow the chart period**, and the help centre doesn't say whether the % is annualised, so compare over about a year.
+- **To check it**, run XIRR on the dated deposits and withdrawals from your CSV plus today's account value.

@@ -2,7 +2,7 @@
 title: "Trading 212 CSV Export: How to Export Your Portfolio (2026)"
 description: "Export your Trading 212 investments to CSV: Menu, History, export icon. Get your whole portfolio past the 12-month limit and see what every column means."
 date: "2026-04-04"
-lastModified: "2026-11-28"
+lastModified: "2026-12-31"
 author: "TRIP"
 tags: ["trading-212", "export", "csv", "how-to"]
 published: true
@@ -13,8 +13,8 @@ faqs:
     answer: "Yes. For data you can analyse, export your history as a CSV from Menu, History, export icon: it lists every buy, sell and dividend behind your portfolio. For a list of what you hold today, open Menu, Documents and generate a Confirmation of holdings. To export one pie, press and hold its Holdings chart."
   - question: "Can I export more than 12 months of Trading 212 data at once?"
     answer: "No. Each export covers at most 12 months. For a longer history, run one export per 12-month period with no gaps between them, then combine the files. Vizvest accepts several CSVs at once, merges them and removes duplicate rows."
-  - question: "What file format does Trading 212 export?"
-    answer: "A CSV (comma-separated values) file. It opens in Excel, Google Sheets or Numbers, and it is the format most portfolio trackers import."
+  - question: "Can I export my Trading 212 history as a PDF?"
+    answer: "No. The history export is a CSV file only. For a PDF, open Menu, Documents and generate an account activity statement or a monthly statement, which you can request for any period of up to 18 months."
   - question: "Does the Trading 212 export include fractional shares?"
     answer: "Yes. The No. of shares column records fractional quantities, for example 0.4127 shares, exactly as they were bought or sold."
   - question: "Why are my dividends missing from my Trading 212 export?"
@@ -66,6 +66,30 @@ The web platform uses the same path: Menu, History, then the export icon. Step b
 Mobile and web produce the same CSV format, so use whichever is more convenient.
 
 > **Note:** these steps cover Invest and Stocks ISA accounts. CFD accounts have their own export, described in a [separate help centre article](https://helpcentre.trading212.com/hc/en-us/articles/36243765206301-How-to-export-the-trading-data-from-my-CFD-account). Vizvest is built for Invest and ISA exports.
+
+---
+
+## Can't find the Trading 212 export button?
+
+The export button is on the **History** screen, not in Settings, so open History first: **Menu (☰) → History → export button**. That is the path in [Trading 212's help centre](https://helpcentre.trading212.com/hc/en-us/articles/360016898917-Can-I-export-the-trading-data-from-my-account). If you still can't see it, find your situation below.
+
+| Your situation | What to do |
+|---|---|
+| In the mobile app | Tap **☰ (Menu)**, then **History**. The export button is at the top right of the History screen |
+| On a computer | Log in at [trading212.com](https://www.trading212.com) in your browser, open the **Menu**, choose **History**, then click the export button at the top right |
+| There is no History button on the main screen | History sits inside the **Menu (☰)**, not on the home screen. Open the Menu and look for History there |
+| You are in a CFD account | CFD accounts have their [own export](https://helpcentre.trading212.com/hc/en-us/articles/36243765206301-How-to-export-the-trading-data-from-my-CFD-account). Switch to your Invest or Stocks ISA account for the history CSV |
+| You want a PDF | The history export is CSV only. PDFs are statements, under **Menu → Documents** |
+
+### Is there a PDF version of the Trading 212 export?
+
+No, the Trading 212 history export is a CSV file only. Trading 212's [list of account documents](https://helpcentre.trading212.com/hc/en-us/articles/11700508002845-What-documents-can-I-get-from-Trading-212) describes the trading data export as a .csv file. The PDF documents are statements: the account activity statement (recent trades) and the monthly statement (positions, account value and payments for a month). You generate both under **Menu → Documents**, for any period of up to 18 months, and Trading 212 emails you when they are ready.
+
+Use the CSV when you want to analyse your history in a spreadsheet or a tool. Use the PDF statements when you need a document to keep or send.
+
+### What if the export still doesn't work?
+
+Update the app and try again, or request the same export from the web platform in a browser. Both produce the same CSV. If neither works, contact Trading 212 support through the app.
 
 ---
 
@@ -183,13 +207,25 @@ Double-clicking can garble characters such as £, € or accented company names.
 
 You almost certainly have a partial history. If you bought a share before the start of your export, the buy is not in the file. Export every 12-month period back to your first deposit and upload all the files together.
 
-### Why can't I find the export button?
-
-You are probably looking in Settings. The export icon is on the **History** screen (Menu → History, top right). If it still isn't there, update the app or use the web platform.
-
 ### Why is the exchange rate column blank or 1?
 
 The trade was already in your account currency, so no conversion was needed.
+
+---
+
+## Is it safe to share your Trading 212 CSV?
+
+A Trading 212 CSV is your full investing record, so share it only with people and tools you trust, as you would a bank statement. The file lists every buy and sell with share counts, prices and realised results, every dividend, deposit, withdrawal and interest payment, and Trading 212's own ID for each transaction (the **Action**, **Time**, **No. of shares**, **Price / share**, **Result**, **Total** and **ID** columns described above).
+
+None of the standard columns holds your name, address or password. The amounts and dates still show how much you invest, what you own and when you move money, so check the **Notes** column before you send a file to anyone.
+
+Before you upload the file to any tool, check three things:
+
+1. **Where the file goes.** Does the tool send it to a server, or read it on your device?
+2. **What else it asks for.** A CSV tool should not need your Trading 212 login.
+3. **How long it keeps your data**, and whether you can delete it.
+
+Vizvest reads your CSV in your browser. The file is never uploaded, there is no account to create, and refreshing the page clears everything. The [privacy policy](/privacy) explains how data is handled.
 
 ---
 
@@ -230,9 +266,9 @@ Yes. For data you can analyse, export your history as a CSV from Menu, History, 
 
 No. Each export covers at most 12 months. For a longer history, run one export per 12-month period with no gaps between them, then combine the files. Vizvest accepts several CSVs at once, merges them and removes duplicate rows.
 
-### What file format does Trading 212 export?
+### Can I export my Trading 212 history as a PDF?
 
-A CSV (comma-separated values) file. It opens in Excel, Google Sheets or Numbers, and it is the format most portfolio trackers import.
+No. The history export is a CSV file only. For a PDF, open Menu, Documents and generate an account activity statement or a monthly statement, which you can request for any period of up to 18 months.
 
 ### Does the Trading 212 export include fractional shares?
 

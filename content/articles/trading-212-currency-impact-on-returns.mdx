@@ -1,29 +1,51 @@
 ---
-title: "Trading 212 Currency: How FX Rates Change Your Returns"
-description: "Trading 212 currency explained: the 0.15% FX fee, why a US stock can be up in dollars but down in pounds, pence vs pounds, and multi-currency accounts."
+title: "Trading 212 FX Impact Explained: Currency, FX Fee and Pence"
+description: "What FX impact means on Trading 212 and why it isn't the 0.15% FX fee, why a US stock can be up in dollars but down in pounds, and what p for pence means."
 date: "2026-12-15"
-lastModified: "2026-12-15"
+lastModified: "2026-12-31"
 author: "TRIP"
 tags: ["trading-212", "currency", "fx", "returns"]
 published: true
 faqs:
-  - question: "Why is my Trading 212 return different in GBP?"
-    answer: "On shares priced in another currency, your return in pounds depends on the share price and the exchange rate. If the pound strengthens against the dollar while you hold a US stock, part of the gain disappears when it is converted back. Trading 212 splits the Return on a position into Gain/Loss and FX impact so you can see each part."
+  - question: "What is FX impact on Trading 212?"
+    answer: "FX impact is the part of your Return on a foreign share that comes from the exchange rate moving since you bought. It is not a fee and nothing is charged: it can be positive or negative. Trading 212 splits the Return on a position into Gain/Loss and FX impact, and you see both by tapping Return on the position."
   - question: "How much is the Trading 212 currency conversion fee?"
     answer: "Trading 212 charges an FX fee of 0.15% when you trade an instrument in a different currency from the one you pay with, and when you convert cash between currencies. It applies on both the buy and the sell, including trades inside pies. Dividends are exempt."
   - question: "Does Trading 212 have a multi-currency account?"
     answer: "Yes. Trading 212 Invest and SIPP accounts can hold cash in several currencies, including GBP, USD and EUR. You pay 0.15% to convert cash, but no FX fee when you trade an asset in the currency you already hold. The Stocks ISA and CFD accounts use the primary account currency for all transactions."
   - question: "Can I change my Trading 212 account currency?"
     answer: "No. The primary currency you choose when you open the account cannot be changed later. Your portfolio, results and statements are shown in that currency. With a multi-currency Invest account you can still hold and trade in other supported currencies."
-  - question: "What does GBX mean in my Trading 212 export?"
-    answer: "GBX means pence. Most London-listed shares are priced in pence, so a price of 412.50 GBX is £4.125 per share. Divide by 100 to get pounds. The Total column in your export is already in your account currency, so you only need this when you work from the price column."
+  - question: "What does p mean on Trading 212?"
+    answer: "A price marked p, GBp or GBX is in pence, not pounds. Most London-listed shares are priced in pence, so 412.50p is £4.125 per share: divide by 100 to get pounds. In your CSV export the same price shows GBX in the Currency (Price / share) column, while the Total column is already in your account currency."
   - question: "Does Trading 212 charge an FX fee on dividends?"
     answer: "No. Trading 212's help centre says the FX fee does not apply to payments from corporate events such as dividends. Foreign dividends are converted and credited in your primary currency without the 0.15% fee."
 ---
 
-Trading 212 currency affects your returns in two ways. First, a 0.15% FX fee applies when you trade an instrument in a different currency from the one you pay with. Second, the exchange rate moves while you hold, so a US stock can rise in dollars and still lose money in pounds. Your account currency, the instrument's currency and the rate between them all shape the number you see.
+FX impact on Trading 212 is the part of your return that comes from the exchange rate moving while you hold a foreign share. It is separate from the FX fee, a 0.15% charge each time Trading 212 converts currency for you. Together they explain why a US stock can rise in dollars and still lose money in pounds. Your account currency, the instrument's currency and the rate between them all shape the number you see.
 
 ---
+
+## What is FX impact on Trading 212?
+
+FX impact is the change in value of a foreign holding caused by the exchange rate moving since you bought it. It is not a fee: Trading 212 charges you nothing for it, and it can be positive or negative. Trading 212's [return calculation article](https://helpcentre.trading212.com/hc/en-us/articles/11703149198237-How-are-my-return-and-gain-loss-calculated-Invest-Stocks-ISA) splits the Return on a position into two parts, Return = Gain/Loss + FX impact, where Gain/Loss is the price move converted at today's rate.
+
+The direction depends on your own currency. Holding a US share from a GBP account:
+
+- **The pound strengthens against the dollar:** FX impact is negative, because your dollars are worth fewer pounds.
+- **The pound weakens:** FX impact is positive and adds to your return.
+
+People often mix up FX impact and the FX fee. This is how they differ:
+
+| | FX impact | FX fee |
+|---|---|---|
+| What it is | The effect of the exchange rate moving while you hold | A 0.15% charge on each currency conversion |
+| Paid to Trading 212? | No | Yes |
+| Can it be positive? | Yes | No |
+| When it changes | All the time while you hold, even when the stock market is closed | Once per conversion, on the buy and again on the sell |
+| Where you see it | Tap **Return** on an open position | The Review Order screen, and the `Currency conversion fee` column in your CSV |
+
+FX impact stays unrealised while you hold the share. It only becomes part of your profit or loss when you sell and convert back. Holding dollars in a multi-currency account saves the fee but not the FX impact, as the section on multi-currency accounts below explains. The worked example further down shows both parts in pounds.
+
 
 ## What is the difference between account currency and instrument currency?
 
@@ -103,9 +125,9 @@ Other common reasons your figure differs from a dollar chart:
 
 For how realised and unrealised results fit together, see [Trading 212 profit and loss explained](/articles/trading-212-profit-and-loss-explained).
 
-## Are UK shares on Trading 212 priced in pence or pounds?
+## What does p mean on Trading 212?
 
-Most London-listed shares are priced in pence, shown as **GBX** (sometimes GBp), not pounds (GBP). A price of 412.50 GBX means £4.125 per share. Divide by 100 to get pounds.
+A p after a price means pence: most London-listed shares are priced in pence, shown as **p**, **GBp** or **GBX**, not pounds (GBP). A price of 412.50p means £4.125 per share. Divide by 100 to get pounds.
 
 This catches people out in two places:
 
@@ -187,7 +209,7 @@ Vizvest runs entirely in your browser. Your file is never uploaded or stored, an
 
 - Your **account currency** is fixed. When a share is priced in a different **instrument currency**, every trade involves a conversion.
 - The Trading 212 **FX fee is 0.15%** on each conversion, on buys and sells, including pies. Dividends are exempt.
-- On foreign shares, **Return = Gain/Loss + FX impact**. A US stock can be up in dollars and down in pounds.
+- On foreign shares, **Return = Gain/Loss + FX impact**. FX impact is the exchange rate's effect, not a fee, and it can make a US stock that is up in dollars show a loss in pounds.
 - UK shares are usually priced in **pence (GBX)**. Divide by 100 for pounds. Your CSV's `Total` is already in your account currency.
 - A **multi-currency** Invest or SIPP account cuts FX fees for frequent traders but doesn't remove exchange rate risk. The Stocks ISA uses the primary currency only.
 - [Vizvest](/dashboard) adds up your export in your account currency, using the totals Trading 212 already converted, and totals your currency conversion fees.

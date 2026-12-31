@@ -31,7 +31,8 @@ When a static page changes in a way Google counts as significant (its main conte
 
 ## Content rules
 
-- **No tax content.** The site does not write about tax: no rates, allowances, capital gains, reporting, or ISA tax treatment. Withholding tax may be mentioned only as data in the export. If tax comes up, use at most one line: "Vizvest doesn't cover tax. For anything tax-related, speak to a qualified tax adviser." Exception: transaction charges that appear on trades and in the export (UK stamp duty, French FTT, the PTM levy) may be stated with their rates and a help-centre source, as the fees guide does. They are costs, not tax advice.
+- **No tax content.** The site does not write about tax: no rates, allowances, capital gains, reporting, or ISA tax treatment. Withholding tax may be mentioned only as data in the export. If tax comes up, use at most one line: "Vizvest doesn't cover tax. For anything tax-related, speak to a qualified tax adviser." Exception: transaction charges that appear on trades and in the export (UK stamp duty, French FTT, the PTM levy) may be stated with their rates and a help-centre source, as the fees guide does. They are costs, not tax advice. A guide may also say where Trading 212's documents are (annual statement, monthly statement, costs and charges statement) and what they contain, as the statements guide does, but never how to use them for tax (owner decision, 31 Dec 2026).
+- Comparison pages that name competitors are allowed (owner decision, 31 Dec 2026): facts from the competitor's own site with the date checked and a link, where the competitor is better stated plainly, no ratings, no invented figures.
 - Only claim features listed in the README and present in the code. Vizvest does not show unrealised P&L, market value, live prices or yield on cost.
 - Check Trading 212 facts against helpcentre.trading212.com and link the source. Never invent statistics or quotes; label worked examples as examples.
 - Answer the title's question in the first paragraph (AI assistants quote it), use question-style H2s, and add 4 to 6 FAQs in the frontmatter.
@@ -45,11 +46,15 @@ When a static page changes in a way Google counts as significant (its main conte
 
 | Date | Article |
 |---|---|
-| Live | Export guide, dividend tracker, portfolio tracker, fees explained |
-| 24 Nov 2026 | Trading 212 trading history: how to analyse your trades |
-| 1 Dec 2026 | Trading 212 pie performance |
-| 8 Dec 2026 | Trading 212 profit and loss explained |
-| 15 Dec 2026 | Trading 212 currency: how FX rates change your returns |
+| Live | Export guide, dividend tracker, portfolio tracker, fees explained, trading history, pie performance, profit and loss, currency |
+| 5 Jan 2027 | Trading 212 rate of return explained |
+| 12 Jan 2027 | Trading 212 statements |
+| 19 Jan 2027 | Trading 212 CSV to Excel or Google Sheets |
+| 26 Jan 2027 | Vizvest vs Sharesight |
+| 2 Feb 2027 | Vizvest vs Snowball Analytics |
+| 9 Feb 2027 | Vizvest vs Getquin |
+
+One guide a week, on Tuesdays (owner decision, 31 Dec 2026). The IndexNow workflow runs at 01:00 UTC every Tuesday, an hour after a guide goes live.
 
 To schedule an article, give it a future `date`. It stays hidden (404, not in sitemap, RSS or llms.txt) until 00:00 UTC that day, then appears within the hour.
 
@@ -63,6 +68,23 @@ To schedule an article, give it a future `date`. It stays hidden (404, not in si
 - **Sitemap still "Couldn't fetch" (12 Dec 2026).** The Domain property shows the www sitemap submitted 28 Nov, never read, 0 pages. The file is valid XML, returns 200 as `application/xml` and is served normally to a Googlebot user agent, so the fault is not in the site. Steps: URL inspection, paste `https://www.vizvest.cc/sitemap.xml`, Test live URL. If the live test passes, remove the entry and submit `https://www.vizvest.cc/sitemap.xml?v=2`. Google also finds the sitemap through the `Sitemap:` line in robots.txt, so check Indexing, Pages for indexed URLs rather than waiting on this status.
 - **AI Overview impressions.** Filter the Generative AI report to the `www` URL, not the old apex URL, which stopped receiving impressions when the move to `www` completed.
 - **Generative AI report, 15 Dec 2026 (last 3 months, web).** 10 clicks, 1,540 impressions, CTR 0.7%. Daily impressions were 2 to 24 until 29 Nov, then 20 to 88 from 30 Nov. By page: export guide 797 (657 on the old apex URL, 140 on `www`; the "fewer impressions, down 100%" card is the apex URL handing over to `www`, not a loss), fees 310, trading history 294, dividend tracker 93, portfolio tracker 31, home 21. Pie performance, profit and loss and currency (published 1, 8 and 15 Dec) had none yet. 62% of impressions were from the UK; desktop 65%, but mobile had the higher CTR (1.1% against 0.4%). The report has no queries, so for the zero-click steps in `seo-aeo` export Performance, Search results, Queries filtered to one page at a time. Next look: mid January 2027, when the three December guides have had a month.
+
+- **Performance, 31 Dec 2026 (last 3 months, web).** 9,062 impressions, 33 clicks, CTR 0.36%. Impressions per day grew from about 37 in October to about 337 in late December; UK 64%, mobile 55%. Fees guide 2,661 impressions (position 11.4) but its head terms rank 25 to 48 ("trading 212 charges" 45, "spread fee" 25, "isa fees" 48); export guide 2,911 across apex and www URLs; trading history 1,424. Conversational queries such as "there is no history button" and "i am on the desktop" are Google AI Mode follow-ups that cite the export guide. Edits made on 31 Dec answer those queries in the fees, profit and loss, currency, export and dividend guides. Goal: about 3,000 impressions a day.
+
+### Impressions log
+
+Add a row from each monthly Search Console export (Performance, Search results, last 3 months).
+
+| Export date | Impressions (3 months) | Clicks | CTR | Impressions per day, last week |
+|---|---|---|---|---|
+| 31 Dec 2026 | 9,062 | 33 | 0.36% | about 337 |
+
+## Bing and IndexNow
+
+Bing's index feeds ChatGPT search, Microsoft Copilot and DuckDuckGo, so being in Bing matters for AI answers as much as for Bing itself.
+
+- **Bing Webmaster Tools (owner):** sign in at bing.com/webmasters, choose Import from Google Search Console, then submit `https://www.vizvest.cc/sitemap.xml`.
+- **IndexNow:** the key file is `public/55bde4f07d6d9f265d3a4ceb90c9e09a.txt`. `npm run indexnow` posts every URL in `/sitemap.txt` to api.indexnow.org (Bing, Yandex, Seznam, Naver share submissions); pass URLs as arguments to submit only those. `.github/workflows/indexnow.yml` runs it every Tuesday at 01:00 UTC and on demand. It needs the key file deployed first. 200 or 202 means accepted.
 
 ## AI search (GEO)
 
